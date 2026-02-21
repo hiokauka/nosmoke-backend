@@ -11,6 +11,7 @@ app.use(express.json());
 // Test route to verify Firebase connection
 app.get("/health", (req, res) => {
   res.json({ status: "Server is running", firebase: "initialized" });
+  console.log("Health check - Firebase auth instance:", !!auth);
 });
 
 // Auth routes

@@ -121,17 +121,39 @@ router.post("/login", async (req: Request, res: Response) => {
 // Sign in with Google
 router.post("/google", async (req: Request, res: Response) => {
   try {
-    const { idToken } = req.body;
+    const { idToken, accessToken } = req.body;
 
-    if (!idToken) {
+    let credential;
+    
+    if (idToken) {
+      // If we have an idToken, use it directly
+      credential = GoogleAuthProvider.credential(idToken);
+    } else if (accessToken) {
+      // If only accessToken, fetch idToken from Google's API
+      // This is needed for web implicit flow which only returns accessToken
+      try {
+        const tokenResponse = await fetch(
+          `https://www.googleapis.com/oauth2/v1/tokeninfo?access_token=${accessToken}`
+        );
+        const tokenData = await tokenResponse.json();
+        
+        if (tokenData.error) {
+          throw new Error(`Google tokeninfo error: ${tokenData.error_description}`);
+        }
+        
+        console.log("[Google Auth] Token info retrieved, using accessToken for Firebase");
+        // Use accessToken directly with Firebase (it will validate with Google)
+        credential = GoogleAuthProvider.credential(null, accessToken);
+      } catch (fetchErr: any) {
+        console.error("[Google Auth] Failed to validate accessToken:", fetchErr);
+        throw new Error("Failed to validate Google token");
+      }
+    } else {
       return res.status(400).json({
         success: false,
-        message: "Google ID token is required",
+        message: "Google ID token or access token is required",
       });
     }
-
-    // Create credential from the ID token received from frontend
-    const credential = GoogleAuthProvider.credential(idToken);
 
     // Sign in with the credential on the backend
     const userCredential = await signInWithCredential(auth, credential);
