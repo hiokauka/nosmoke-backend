@@ -1,6 +1,7 @@
 import express from "express";
 import cors from "cors";
 import { db, auth } from "./firebase";
+import authRoutes from "./routes/auth";
 
 const app = express();
 
@@ -11,5 +12,8 @@ app.use(express.json());
 app.get("/health", (req, res) => {
   res.json({ status: "Server is running", firebase: "initialized" });
 });
+
+// Auth routes
+app.use("/api/auth", authRoutes);
 
 export default app;

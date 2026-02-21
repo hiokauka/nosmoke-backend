@@ -1,0 +1,180 @@
+import { Router, Request, Response } from "express";
+import { auth } from "../firebase";
+import {
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+  signInWithCredential,
+  GoogleAuthProvider,
+} from "firebase/auth";
+
+const router = Router();
+
+// Sign up with email and password
+router.post("/signup", async (req: Request, res: Response) => {
+  try {
+    const { email, password } = req.body;
+
+    if (!email || !password) {
+      return res.status(400).json({
+        success: false,
+        message: "Email and password are required",
+      });
+    }
+
+    if (password.length < 6) {
+      return res.status(400).json({
+        success: false,
+        message: "Password must be at least 6 characters",
+      });
+    }
+
+    const userCredential = await createUserWithEmailAndPassword(
+      auth,
+      email,
+      password
+    );
+
+    const user = userCredential.user;
+    const token = await user.getIdToken();
+
+    res.status(201).json({
+      success: true,
+      message: "User created successfully",
+      data: {
+        uid: user.uid,
+        email: user.email,
+        token,
+      },
+    });
+  } catch (error: any) {
+    console.error("Signup error:", error);
+
+    let errorMessage = "Failed to create account";
+    if (error.code === "auth/email-already-in-use") {
+      errorMessage = "Email is already registered";
+    } else if (error.code === "auth/invalid-email") {
+      errorMessage = "Invalid email address";
+    } else if (error.code === "auth/weak-password") {
+      errorMessage = "Password is too weak";
+    }
+
+    res.status(400).json({
+      success: false,
+      message: errorMessage,
+      error: error.code,
+    });
+  }
+});
+
+// Sign in with email and password
+router.post("/login", async (req: Request, res: Response) => {
+  try {
+    const { email, password } = req.body;
+
+    if (!email || !password) {
+      return res.status(400).json({
+        success: false,
+        message: "Email and password are required",
+      });
+    }
+
+    const userCredential = await signInWithEmailAndPassword(
+      auth,
+      email,
+      password
+    );
+
+    const user = userCredential.user;
+    const token = await user.getIdToken();
+
+    res.status(200).json({
+      success: true,
+      message: "Login successful",
+      data: {
+        uid: user.uid,
+        email: user.email,
+        token,
+      },
+    });
+  } catch (error: any) {
+    console.error("Login error:", error);
+
+    let errorMessage = "Failed to login";
+    if (error.code === "auth/user-not-found") {
+      errorMessage = "No account found with this email";
+    } else if (error.code === "auth/wrong-password") {
+      errorMessage = "Incorrect password";
+    } else if (error.code === "auth/invalid-email") {
+      errorMessage = "Invalid email address";
+    } else if (error.code === "auth/invalid-credential") {
+      errorMessage = "Invalid email or password";
+    }
+
+    res.status(401).json({
+      success: false,
+      message: errorMessage,
+      error: error.code,
+    });
+  }
+});
+
+// Sign in with Google
+router.post("/google", async (req: Request, res: Response) => {
+  try {
+    const { idToken } = req.body;
+
+    if (!idToken) {
+      return res.status(400).json({
+        success: false,
+        message: "Google ID token is required",
+      });
+    }
+
+    // Create credential from the ID token received from frontend
+    const credential = GoogleAuthProvider.credential(idToken);
+
+    // Sign in with the credential on the backend
+    const userCredential = await signInWithCredential(auth, credential);
+    const user = userCredential.user;
+    const token = await user.getIdToken();
+
+    res.status(200).json({
+      success: true,
+      message: "Google login successful",
+      data: {
+        uid: user.uid,
+        email: user.email,
+        displayName: user.displayName,
+        photoURL: user.photoURL,
+        token,
+      },
+    });
+  } catch (error: any) {
+    console.error("Google auth error:", error);
+    res.status(401).json({
+      success: false,
+      message: "Google authentication failed",
+      error: error.code || error.message,
+    });
+  }
+});
+
+// Sign out
+router.post("/logout", async (req: Request, res: Response) => {
+  try {
+    await auth.signOut();
+    res.status(200).json({
+      success: true,
+      message: "Logout successful",
+    });
+  } catch (error: any) {
+    console.error("Logout error:", error);
+    res.status(500).json({
+      success: false,
+      message: "Failed to logout",
+      error: error.code,
+    });
+  }
+});
+
+export default router;
