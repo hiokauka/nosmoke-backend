@@ -44,6 +44,8 @@ export type PlanResponse = {
   summary: string;
   plan: PlanBlock[];
   savings?: number;
+  batchDeadline?: string;
+  status?: "inactive" | "active" | "expired";
   cadence?: Cadence;
   stage?: "early" | "mid" | "late";
   feedbackQuestions?: FeedbackQuestion[];
@@ -64,6 +66,10 @@ export type PlanService = {
     completion?: { done: number; total: number };
     answers?: Record<string, string>;
   }): PlanResponse;
+  setStatus(params: {
+    id: string;
+    status: "inactive" | "active" | "expired";
+  }): PlanResponse | null;
 };
 
 export const intakeQuestionService = {
@@ -478,6 +484,30 @@ const pickCadence = (
   return pool[Math.floor(Math.random() * pool.length)];
 };
 
+const cadenceDeadlineDays = (cadence: Cadence): number => {
+  if (cadence.type === "daily") return 1;
+  if (cadence.type === "2-day") return 2;
+  if (cadence.type === "3-day") return 3;
+  if (cadence.type === "weekly") return 7;
+  return cadence.days || 2;
+};
+
+const computeBatchDeadline = (cadence: Cadence): string => {
+  const days = Math.max(1, cadenceDeadlineDays(cadence));
+  const now = new Date();
+  now.setUTCDate(now.getUTCDate() + days);
+  return now.toISOString();
+};
+
+const statusFromDeadline = (
+  deadlineIso: string,
+): "inactive" | "active" | "expired" => {
+  if (!deadlineIso) return "inactive";
+  const deadline = new Date(deadlineIso).getTime();
+  if (Number.isNaN(deadline)) return "inactive";
+  return Date.now() >= deadline ? "expired" : "active";
+};
+
 const pickPlanBlocks = (): PlanBlock[] => {
   const shuffled = [...planPool].sort(() => Math.random() - 0.5);
   const target = Math.max(3, Math.min(8, Math.floor(Math.random() * 6) + 4)); // 4-9 blocks
@@ -540,6 +570,8 @@ const buildPlanResponse = (
   const daysRemaining = computeDaysRemaining(profile.quitDate);
   const stage = stageFromDays(daysRemaining);
   const cadence = pickCadence(profile.cigarettesPerDay, daysRemaining);
+  const batchDeadline = computeBatchDeadline(cadence);
+  const status = statusFromDeadline(batchDeadline);
   const plan = pickPlanBlocks();
 
   return {
@@ -547,6 +579,8 @@ const buildPlanResponse = (
     summary: planSummary(profile, stage, cadence),
     plan,
     savings: profile.cigarettesPerDay * 7 * 0.8,
+    batchDeadline,
+    status,
     cadence,
     stage,
     feedbackQuestions: pickFeedbackQuestions(),
@@ -556,26 +590,48 @@ const buildPlanResponse = (
   };
 };
 
+let currentPlan: PlanResponse | null = null;
+
 // Mocked implementation; swap this with a real data/AI backed service without changing routes.
 const mockPlanService: PlanService = {
   getExistingPlan: () => {
-    const profile: Profile = {
-      name: "Jamie",
-      gender: "female",
-      age: "32",
-      cigarettesPerDay: 8,
-      quitDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
-        .toISOString()
-        .slice(0, 10),
-      triggers: ["stress", "coffee"],
-      motivation: "Feel better and save cash",
-    };
-    return buildPlanResponse(profile, defaultIntakeQuestions());
+    if (!currentPlan) {
+      const profile: Profile = {
+        name: "Jamie",
+        gender: "female",
+        age: "32",
+        cigarettesPerDay: 8,
+        quitDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
+          .toISOString()
+          .slice(0, 10),
+        triggers: ["stress", "coffee"],
+        motivation: "Feel better and save cash",
+      };
+      currentPlan = buildPlanResponse(profile, defaultIntakeQuestions());
+    }
+    return currentPlan;
   },
-  generatePlan: (profile, intakeQuestions) =>
-    buildPlanResponse(profile, intakeQuestions ?? defaultIntakeQuestions()),
-  generateNextFromFeedback: ({ profile, intakeQuestions }) =>
-    buildPlanResponse(profile, intakeQuestions ?? defaultIntakeQuestions()),
+  generatePlan: (profile, intakeQuestions) => {
+    currentPlan = buildPlanResponse(
+      profile,
+      intakeQuestions ?? defaultIntakeQuestions(),
+    );
+    return currentPlan;
+  },
+  generateNextFromFeedback: ({ profile, intakeQuestions }) => {
+    currentPlan = buildPlanResponse(
+      profile,
+      intakeQuestions ?? defaultIntakeQuestions(),
+    );
+    return currentPlan;
+  },
+  setStatus: ({ id, status }) => {
+    if (!currentPlan || currentPlan.id !== id) {
+      return null;
+    }
+    currentPlan = { ...currentPlan, status };
+    return currentPlan;
+  },
 };
 
 export const planService: PlanService = mockPlanService;

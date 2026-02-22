@@ -59,6 +59,20 @@ router.patch("/:id/progress", (req, res) => {
   res.json({ ok: true });
 });
 
+router.patch("/:id/status", (req, res) => {
+  const { status } = req.body || {};
+  if (status !== "inactive" && status !== "active" && status !== "expired") {
+    return res.status(400).json({ ok: false, error: "Invalid status" });
+  }
+
+  const updated = planService.setStatus({ id: req.params.id, status });
+  if (!updated) {
+    return res.status(404).json({ ok: false, error: "Plan not found" });
+  }
+
+  return res.json(updated as PlanResponse);
+});
+
 router.post("/:id/feedback", (req, res) => {
   console.log("feedback", { id: req.params.id, body: req.body });
   const {
