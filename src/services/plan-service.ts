@@ -18,7 +18,7 @@ export type Profile = {
 };
 
 export type Cadence = {
-  type: "daily" | "3-day" | "weekly" | "custom";
+  type: "daily" | "3-day" | "weekly" | "2-day";
   days?: number;
   rationale?: string;
 };
@@ -457,9 +457,9 @@ const cadencePool: Cadence[] = [
   { type: "3-day", days: 3, rationale: "Heavier use; adjust every 3 days." },
   { type: "weekly", days: 7, rationale: "Steady rhythm with weekly resets." },
   {
-    type: "custom",
+    type: "2-day",
     days: 2,
-    rationale: "Short feedback loops to tune actions.",
+    rationale: "Check in every 2 days to tune actions.",
   },
 ];
 
@@ -493,8 +493,8 @@ const pickCravingBreakers = (): CravingBreaker[] => {
 const friendlyCadence = (cadence: Cadence) => {
   if (cadence.type === "daily") return "daily check-ins";
   if (cadence.type === "3-day") return "every 3 days";
+  if (cadence.type === "2-day") return "every 2 days";
   if (cadence.type === "weekly") return "weekly refresh";
-  if (cadence.type === "custom") return `${cadence.days || 2}-day rhythm`;
   return cadence.type;
 };
 
