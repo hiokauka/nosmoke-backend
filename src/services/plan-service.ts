@@ -9,6 +9,8 @@ export type PlanBlock = {
 
 export type Profile = {
   name: string;
+  gender?: string;
+  age?: string;
   cigarettesPerDay: number;
   quitDate?: string;
   triggers: string[];
@@ -63,6 +65,90 @@ export type PlanService = {
     answers?: Record<string, string>;
   }): PlanResponse;
 };
+
+export const intakeQuestionService = {
+  getBaseQuestions: (): IntakeQuestion[] =>
+    baseIntakeQuestions.map((q) => ({ ...q })),
+  getAiExtras: (count = 3): IntakeQuestion[] => pickAiExtraQuestions(count),
+};
+
+// Base intake questions shown to every user.
+const baseIntakeQuestions: IntakeQuestion[] = [
+  {
+    key: "gender",
+    label: "Gender",
+    placeholder: "male / female / non-binary",
+    required: true,
+  },
+  {
+    key: "age",
+    label: "Age",
+    placeholder: "e.g. 32",
+    required: true,
+  },
+  {
+    key: "cigsPerDay",
+    label: "Cigarettes / day",
+    placeholder: "10",
+    required: true,
+  },
+  {
+    key: "quitDate",
+    label: "Quit date",
+    placeholder: "Select a date",
+    required: true,
+  },
+];
+
+// Pool of AI extra questions; randomized per request while backend is mocked.
+const aiExtraQuestionPool: IntakeQuestion[] = [
+  {
+    key: "triggers",
+    label: "Biggest triggers",
+    placeholder: "coffee, commute, after meals",
+  },
+  {
+    key: "motivation",
+    label: "Why are you quitting?",
+    placeholder: "run 5K, play with kids, save money",
+    multiline: true,
+  },
+  {
+    key: "stress",
+    label: "Stress moments",
+    placeholder: "late nights, deadlines, arguments",
+  },
+  {
+    key: "support",
+    label: "Who supports you?",
+    placeholder: "partner, friend, coworker",
+  },
+  {
+    key: "reward",
+    label: "Small rewards",
+    placeholder: "movie night, new book, takeaway",
+  },
+  {
+    key: "replacement",
+    label: "Preferred replacements",
+    placeholder: "tea, gum, mints, walk",
+  },
+];
+
+const pickAiExtraQuestions = (count = 3): IntakeQuestion[] => {
+  const shuffled = [...aiExtraQuestionPool];
+  for (let i = shuffled.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+  }
+  const target = Math.min(Math.max(count, 2), aiExtraQuestionPool.length);
+  return shuffled.slice(0, target).map((q) => ({ ...q }));
+};
+
+const defaultIntakeQuestions = (): IntakeQuestion[] => [
+  ...baseIntakeQuestions.map((q) => ({ ...q })),
+  ...pickAiExtraQuestions(),
+];
 
 const feedbackQuestionPool: FeedbackQuestion[] = [
   { id: "craving-shift", prompt: "How did cravings change today?" },
@@ -475,6 +561,8 @@ const mockPlanService: PlanService = {
   getExistingPlan: () => {
     const profile: Profile = {
       name: "Jamie",
+      gender: "female",
+      age: "32",
       cigarettesPerDay: 8,
       quitDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
         .toISOString()
@@ -482,12 +570,12 @@ const mockPlanService: PlanService = {
       triggers: ["stress", "coffee"],
       motivation: "Feel better and save cash",
     };
-    return buildPlanResponse(profile);
+    return buildPlanResponse(profile, defaultIntakeQuestions());
   },
   generatePlan: (profile, intakeQuestions) =>
-    buildPlanResponse(profile, intakeQuestions),
+    buildPlanResponse(profile, intakeQuestions ?? defaultIntakeQuestions()),
   generateNextFromFeedback: ({ profile, intakeQuestions }) =>
-    buildPlanResponse(profile, intakeQuestions),
+    buildPlanResponse(profile, intakeQuestions ?? defaultIntakeQuestions()),
 };
 
 export const planService: PlanService = mockPlanService;

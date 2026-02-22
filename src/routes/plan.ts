@@ -1,5 +1,10 @@
 import { Router } from "express";
-import { planService, PlanResponse, Profile } from "../services/plan-service";
+import {
+  intakeQuestionService,
+  planService,
+  PlanResponse,
+  Profile,
+} from "../services/plan-service";
 
 const router = Router();
 
@@ -11,9 +16,17 @@ router.get("/get-plan", (_req, res) => {
   return res.json(response as PlanResponse);
 });
 
+router.get("/intake-questions", (_req, res) => {
+  const base = intakeQuestionService.getBaseQuestions();
+  const aiExtras = intakeQuestionService.getAiExtras();
+  return res.json({ base, aiExtras });
+});
+
 router.post("/generate", (req, res) => {
   const {
     name = "",
+    gender,
+    age,
     cigarettesPerDay = 0,
     quitDate,
     triggers = [],
@@ -23,6 +36,8 @@ router.post("/generate", (req, res) => {
 
   const profile: Profile = {
     name,
+    gender: gender || "",
+    age: age || "",
     cigarettesPerDay: Number(cigarettesPerDay) || 0,
     quitDate,
     triggers: Array.isArray(triggers)
@@ -48,6 +63,8 @@ router.post("/:id/feedback", (req, res) => {
   console.log("feedback", { id: req.params.id, body: req.body });
   const {
     profile: feedbackProfile,
+    gender,
+    age,
     quitDate,
     triggers = [],
     motivation = "",
@@ -58,6 +75,8 @@ router.post("/:id/feedback", (req, res) => {
 
   const profile: Profile = {
     name: feedbackProfile?.name || "You",
+    gender: feedbackProfile?.gender || gender || "",
+    age: feedbackProfile?.age || age || "",
     cigarettesPerDay: Number(feedbackProfile?.cigarettesPerDay) || 0,
     quitDate: feedbackProfile?.quitDate || quitDate,
     triggers: Array.isArray(triggers)
