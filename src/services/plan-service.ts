@@ -9,6 +9,8 @@ export type PlanBlock = {
 
 export type Profile = {
   name: string;
+  gender?: string;
+  age?: string;
   cigarettesPerDay: number;
   quitDate?: string;
   triggers: string[];
@@ -16,7 +18,7 @@ export type Profile = {
 };
 
 export type Cadence = {
-  type: "daily" | "3-day" | "weekly" | "custom";
+  type: "daily" | "3-day" | "weekly" | "2-day";
   days?: number;
   rationale?: string;
 };
@@ -27,12 +29,14 @@ export type IntakeQuestion = {
   placeholder?: string;
   multiline?: boolean;
   required?: boolean;
+  options: string[];
 };
 
 export type FeedbackQuestion = {
   id: string;
   prompt: string;
   required?: boolean;
+  options: string[];
 };
 
 export type CravingBreaker = { label: string; detail: string; color?: string };
@@ -42,6 +46,8 @@ export type PlanResponse = {
   summary: string;
   plan: PlanBlock[];
   savings?: number;
+  batchDeadline?: string;
+  status?: "inactive" | "active" | "expired";
   cadence?: Cadence;
   stage?: "early" | "mid" | "late";
   feedbackQuestions?: FeedbackQuestion[];
@@ -53,37 +59,224 @@ export type PlanResponse = {
 export type PlanService = {
   getExistingPlan(): PlanResponse | null;
   generatePlan(
-    profile: Profile,
+    profile: Partial<Profile>,
     intakeQuestions?: IntakeQuestion[],
   ): PlanResponse;
   generateNextFromFeedback(params: {
-    profile: Profile;
+    profile: Partial<Profile>;
     intakeQuestions?: IntakeQuestion[];
     completion?: { done: number; total: number };
     answers?: Record<string, string>;
   }): PlanResponse;
+  setStatus(params: {
+    id: string;
+    status: "inactive" | "active" | "expired";
+  }): PlanResponse | null;
 };
 
+export const intakeQuestionService = {
+  getBaseQuestions: (): IntakeQuestion[] =>
+    baseIntakeQuestions.map((q) => ({ ...q })),
+  getAiExtras: (count = 3): IntakeQuestion[] => pickAiExtraQuestions(count),
+};
+
+// Base intake questions shown to every user.
+const baseIntakeQuestions: IntakeQuestion[] = [
+  {
+    key: "gender",
+    label: "Gender",
+    placeholder: "male / female / non-binary",
+    required: true,
+    options: ["Male", "Female", "Prefer not to say"],
+  },
+  {
+    key: "age",
+    label: "Age",
+    placeholder: "e.g. 32",
+    required: true,
+    options: ["18-24", "25-34", "35-44", "45-54", "55+"],
+  },
+  {
+    key: "cigsPerDay",
+    label: "Cigarettes / day",
+    placeholder: "10",
+    required: true,
+    options: ["<5", "5-10", "11-15", "16-20", "21+"],
+  },
+  {
+    key: "quitDate",
+    label: "Quit date",
+    placeholder: "Select a date",
+    required: true,
+    options: ["In 7 days", "In 14 days", "In 21 days", "In 30 days"],
+  },
+];
+
+// Pool of AI extra questions; randomized per request while backend is mocked.
+const aiExtraQuestionPool: IntakeQuestion[] = [
+  {
+    key: "triggers",
+    label: "Biggest triggers",
+    placeholder: "coffee, commute, after meals",
+    required: true,
+    options: [
+      "Coffee / tea",
+      "Commute",
+      "After meals",
+      "Stress moments",
+      "Social / friends",
+    ],
+  },
+  {
+    key: "motivation",
+    label: "Why are you quitting?",
+    placeholder: "run 5K, play with kids, save money",
+    multiline: true,
+    required: true,
+    options: [
+      "Family / kids",
+      "Health",
+      "Fitness goal",
+      "Save money",
+      "Career",
+    ],
+  },
+  {
+    key: "stress",
+    label: "Stress moments",
+    placeholder: "late nights, deadlines, arguments",
+    required: true,
+    options: ["Deadlines", "Late nights", "Conflict", "Loneliness", "Boredom"],
+  },
+  {
+    key: "support",
+    label: "Who supports you?",
+    placeholder: "partner, friend, coworker",
+    required: true,
+    options: ["Partner", "Family", "Friend", "Coworker", "Support group"],
+  },
+  {
+    key: "reward",
+    label: "Small rewards",
+    placeholder: "movie night, new book, takeaway",
+    required: true,
+    options: ["Movie night", "New book", "Takeaway", "Massage", "Day trip"],
+  },
+  {
+    key: "replacement",
+    label: "Preferred replacements",
+    placeholder: "tea, gum, mints, walk",
+    required: true,
+    options: ["Tea", "Gum", "Mints", "Walk", "Water"],
+  },
+];
+
+const pickAiExtraQuestions = (count = 3): IntakeQuestion[] => {
+  const shuffled = [...aiExtraQuestionPool];
+  for (let i = shuffled.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+  }
+  const target = Math.min(Math.max(count, 2), aiExtraQuestionPool.length);
+  return shuffled.slice(0, target).map((q) => ({ ...q }));
+};
+
+const defaultIntakeQuestions = (): IntakeQuestion[] => [
+  ...baseIntakeQuestions.map((q) => ({ ...q })),
+  ...pickAiExtraQuestions(),
+];
+
 const feedbackQuestionPool: FeedbackQuestion[] = [
-  { id: "craving-shift", prompt: "How did cravings change today?" },
-  { id: "hardest-moment", prompt: "What was the hardest moment?" },
+  {
+    id: "craving-shift",
+    prompt: "How did cravings change today?",
+    required: true,
+    options: [
+      "Much worse",
+      "Slightly worse",
+      "Same",
+      "Slightly better",
+      "Much better",
+    ],
+  },
+  {
+    id: "hardest-moment",
+    prompt: "What was the hardest moment?",
+    required: true,
+    options: [
+      "Morning",
+      "Afternoon",
+      "Evening",
+      "Late night",
+      "No hard moments",
+    ],
+  },
   {
     id: "replacement",
     prompt: "Which replacement or coping tactic worked best?",
+    required: true,
+    options: [
+      "Deep breathing",
+      "Gum/lozenge",
+      "Walk",
+      "Call a friend",
+      "Cold water",
+    ],
   },
-  { id: "mood-energy", prompt: "Mood or sleep changes?" },
-  { id: "freeform", prompt: "Anything else we should tweak?" },
-  { id: "triggers", prompt: "Any new triggers show up?" },
-  { id: "confidence", prompt: "How confident are you for tomorrow? (1-10)" },
-  { id: "urge-time", prompt: "When were urges strongest today?" },
-  { id: "support", prompt: "Did support from others help today?" },
-  { id: "reward", prompt: "What small reward will you set for tomorrow?" },
+  {
+    id: "mood-energy",
+    prompt: "Mood or sleep changes?",
+    required: true,
+    options: [
+      "Much worse",
+      "A bit worse",
+      "No change",
+      "A bit better",
+      "Much better",
+    ],
+  },
+  {
+    id: "triggers",
+    prompt: "Any new triggers show up?",
+    options: ["None", "Work stress", "Social", "After meals", "Commute"],
+  },
+  {
+    id: "confidence",
+    prompt: "How confident are you for tomorrow?",
+    options: ["1-3", "4-5", "6-7", "8-9", "10"],
+  },
+  {
+    id: "urge-time",
+    prompt: "When were urges strongest today?",
+    required: true,
+    options: ["Morning", "Afternoon", "Evening", "Night", "No urges"],
+  },
+  {
+    id: "support",
+    prompt: "Did support from others help today?",
+    required: true,
+    options: ["No", "A little", "Somewhat", "A lot", "Did not seek support"],
+  },
+  {
+    id: "reward",
+    prompt: "What small reward will you set for tomorrow?",
+    required: true,
+    options: [
+      "Treat/meal",
+      "Relax time",
+      "Buy small item",
+      "Activity",
+      "Call friend",
+    ],
+  },
 ];
 
 const pickFeedbackQuestions = (): FeedbackQuestion[] => {
   const shuffled = [...feedbackQuestionPool].sort(() => Math.random() - 0.5);
   const target = Math.max(3, Math.min(5, Math.floor(Math.random() * 3) + 3)); // 3-5 questions
-  return shuffled.slice(0, Math.min(target, feedbackQuestionPool.length));
+  return shuffled
+    .slice(0, Math.min(target, feedbackQuestionPool.length))
+    .map((q) => ({ ...q, required: q.required ?? true }));
 };
 
 // Export-friendly alias if callers want the raw pool (non-randomized)
@@ -371,9 +564,9 @@ const cadencePool: Cadence[] = [
   { type: "3-day", days: 3, rationale: "Heavier use; adjust every 3 days." },
   { type: "weekly", days: 7, rationale: "Steady rhythm with weekly resets." },
   {
-    type: "custom",
+    type: "2-day",
     days: 2,
-    rationale: "Short feedback loops to tune actions.",
+    rationale: "Check in every 2 days to tune actions.",
   },
 ];
 
@@ -392,6 +585,30 @@ const pickCadence = (
   return pool[Math.floor(Math.random() * pool.length)];
 };
 
+const cadenceDeadlineDays = (cadence: Cadence): number => {
+  if (cadence.type === "daily") return 1;
+  if (cadence.type === "2-day") return 2;
+  if (cadence.type === "3-day") return 3;
+  if (cadence.type === "weekly") return 7;
+  return cadence.days || 2;
+};
+
+const computeBatchDeadline = (cadence: Cadence): string => {
+  const days = Math.max(1, cadenceDeadlineDays(cadence));
+  const now = new Date();
+  now.setUTCDate(now.getUTCDate() + days);
+  return now.toISOString();
+};
+
+const statusFromDeadline = (
+  deadlineIso: string,
+): "inactive" | "active" | "expired" => {
+  if (!deadlineIso) return "inactive";
+  const deadline = new Date(deadlineIso).getTime();
+  if (Number.isNaN(deadline)) return "inactive";
+  return Date.now() >= deadline ? "expired" : "active";
+};
+
 const pickPlanBlocks = (): PlanBlock[] => {
   const shuffled = [...planPool].sort(() => Math.random() - 0.5);
   const target = Math.max(3, Math.min(8, Math.floor(Math.random() * 6) + 4)); // 4-9 blocks
@@ -407,8 +624,8 @@ const pickCravingBreakers = (): CravingBreaker[] => {
 const friendlyCadence = (cadence: Cadence) => {
   if (cadence.type === "daily") return "daily check-ins";
   if (cadence.type === "3-day") return "every 3 days";
+  if (cadence.type === "2-day") return "every 2 days";
   if (cadence.type === "weekly") return "weekly refresh";
-  if (cadence.type === "custom") return `${cadence.days || 2}-day rhythm`;
   return cadence.type;
 };
 
@@ -454,6 +671,8 @@ const buildPlanResponse = (
   const daysRemaining = computeDaysRemaining(profile.quitDate);
   const stage = stageFromDays(daysRemaining);
   const cadence = pickCadence(profile.cigarettesPerDay, daysRemaining);
+  const batchDeadline = computeBatchDeadline(cadence);
+  const status = statusFromDeadline(batchDeadline);
   const plan = pickPlanBlocks();
 
   return {
@@ -461,6 +680,8 @@ const buildPlanResponse = (
     summary: planSummary(profile, stage, cadence),
     plan,
     savings: profile.cigarettesPerDay * 7 * 0.8,
+    batchDeadline,
+    status,
     cadence,
     stage,
     feedbackQuestions: pickFeedbackQuestions(),
@@ -470,24 +691,99 @@ const buildPlanResponse = (
   };
 };
 
+let currentPlan: PlanResponse | null = null;
+
+const parseCigsPerDayInput = (val: unknown): number => {
+  if (typeof val === "number" && Number.isFinite(val) && val > 0) return val;
+  const str = String(val || "").trim();
+  const direct = Number(str);
+  if (!Number.isNaN(direct) && direct > 0) return direct;
+  if (str.includes("-")) {
+    const [lo, hi] = str.split("-").map((p) => Number(p.replace(/\D/g, "")));
+    if (!Number.isNaN(lo) && !Number.isNaN(hi) && hi >= lo) return hi;
+  }
+  if (str.startsWith("<")) {
+    const num = Number(str.replace(/\D/g, ""));
+    if (!Number.isNaN(num) && num > 0) return Math.max(1, num - 1);
+  }
+  if (str.endsWith("+")) {
+    const num = Number(str.replace(/\D/g, ""));
+    if (!Number.isNaN(num) && num > 0) return num;
+  }
+  return 0;
+};
+
+const toTriggerArray = (val: unknown): string[] => {
+  if (Array.isArray(val)) return val.map((t) => String(t)).filter(Boolean);
+  return String(val || "")
+    .split(",")
+    .map((t) => t.trim())
+    .filter(Boolean);
+};
+
+const normalizeProfileInput = (
+  input: Partial<Profile>,
+  fallback?: Profile | null,
+): Profile => {
+  const base = fallback || ({} as Profile);
+  return {
+    name: input.name || base.name || "",
+    gender: input.gender || base.gender || "",
+    age: input.age || base.age || "",
+    cigarettesPerDay:
+      typeof input.cigarettesPerDay === "number"
+        ? input.cigarettesPerDay
+        : parseCigsPerDayInput(input.cigarettesPerDay),
+    quitDate: input.quitDate || base.quitDate,
+    triggers: toTriggerArray(
+      input.triggers?.length ? input.triggers : base.triggers || [],
+    ),
+    motivation: input.motivation || base.motivation || "",
+  };
+};
+
 // Mocked implementation; swap this with a real data/AI backed service without changing routes.
 const mockPlanService: PlanService = {
   getExistingPlan: () => {
-    const profile: Profile = {
-      name: "Jamie",
-      cigarettesPerDay: 8,
-      quitDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
-        .toISOString()
-        .slice(0, 10),
-      triggers: ["stress", "coffee"],
-      motivation: "Feel better and save cash",
-    };
-    return buildPlanResponse(profile);
+    if (!currentPlan) {
+      const profile: Profile = {
+        name: "Jamie",
+        gender: "female",
+        age: "32",
+        cigarettesPerDay: 8,
+        quitDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
+          .toISOString()
+          .slice(0, 10),
+        triggers: ["stress", "coffee"],
+        motivation: "Feel better and save cash",
+      };
+      currentPlan = buildPlanResponse(profile, defaultIntakeQuestions());
+    }
+    return currentPlan;
   },
-  generatePlan: (profile, intakeQuestions) =>
-    buildPlanResponse(profile, intakeQuestions),
-  generateNextFromFeedback: ({ profile, intakeQuestions }) =>
-    buildPlanResponse(profile, intakeQuestions),
+  generatePlan: (profile, intakeQuestions) => {
+    const normalized = normalizeProfileInput(profile, currentPlan?.profile);
+    currentPlan = buildPlanResponse(
+      normalized,
+      intakeQuestions ?? defaultIntakeQuestions(),
+    );
+    return currentPlan;
+  },
+  generateNextFromFeedback: ({ profile, intakeQuestions }) => {
+    const normalized = normalizeProfileInput(profile, currentPlan?.profile);
+    currentPlan = buildPlanResponse(
+      normalized,
+      intakeQuestions ?? defaultIntakeQuestions(),
+    );
+    return currentPlan;
+  },
+  setStatus: ({ id, status }) => {
+    if (!currentPlan || currentPlan.id !== id) {
+      return null;
+    }
+    currentPlan = { ...currentPlan, status };
+    return currentPlan;
+  },
 };
 
 export const planService: PlanService = mockPlanService;
