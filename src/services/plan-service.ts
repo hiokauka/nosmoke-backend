@@ -735,7 +735,9 @@ const normalizeProfileInput = (
         ? input.cigarettesPerDay
         : parseCigsPerDayInput(input.cigarettesPerDay),
     quitDate: input.quitDate || base.quitDate,
-    triggers: toTriggerArray(input.triggers?.length ? input.triggers : base.triggers || []),
+    triggers: toTriggerArray(
+      input.triggers?.length ? input.triggers : base.triggers || [],
+    ),
     motivation: input.motivation || base.motivation || "",
   };
 };

@@ -35,11 +35,14 @@ const mergeProfile = (incoming: Profile, fallback?: Profile): Profile => {
     gender: incoming.gender || base.gender || "",
     age: incoming.age || base.age || "",
     cigarettesPerDay:
-      typeof incoming.cigarettesPerDay === "number" && incoming.cigarettesPerDay > 0
+      typeof incoming.cigarettesPerDay === "number" &&
+      incoming.cigarettesPerDay > 0
         ? incoming.cigarettesPerDay
         : base.cigarettesPerDay || 0,
     quitDate: incoming.quitDate || base.quitDate,
-    triggers: incoming.triggers?.length ? incoming.triggers : base.triggers || [],
+    triggers: incoming.triggers?.length
+      ? incoming.triggers
+      : base.triggers || [],
     motivation: incoming.motivation || base.motivation || "",
   };
 };
