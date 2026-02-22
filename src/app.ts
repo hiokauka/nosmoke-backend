@@ -2,6 +2,7 @@ import express from "express";
 import cors from "cors";
 import { db, auth } from "./firebase";
 import authRoutes from "./routes/auth";
+import { planRoutes } from "./routes/plan";
 
 const app = express();
 
@@ -16,5 +17,7 @@ app.get("/health", (req, res) => {
 
 // Auth routes
 app.use("/api/auth", authRoutes);
+// Plan routes (mocked)
+app.use("/api/plan", planRoutes);
 
 export default app;
