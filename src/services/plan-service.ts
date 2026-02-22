@@ -29,12 +29,14 @@ export type IntakeQuestion = {
   placeholder?: string;
   multiline?: boolean;
   required?: boolean;
+  options: string[];
 };
 
 export type FeedbackQuestion = {
   id: string;
   prompt: string;
   required?: boolean;
+  options: string[];
 };
 
 export type CravingBreaker = { label: string; detail: string; color?: string };
@@ -85,24 +87,28 @@ const baseIntakeQuestions: IntakeQuestion[] = [
     label: "Gender",
     placeholder: "male / female / non-binary",
     required: true,
+    options: ["Male", "Female", "Prefer not to say"],
   },
   {
     key: "age",
     label: "Age",
     placeholder: "e.g. 32",
     required: true,
+    options: ["18-24", "25-34", "35-44", "45-54", "55+"],
   },
   {
     key: "cigsPerDay",
     label: "Cigarettes / day",
     placeholder: "10",
     required: true,
+    options: ["<5", "5-10", "11-15", "16-20", "21+"],
   },
   {
     key: "quitDate",
     label: "Quit date",
     placeholder: "Select a date",
     required: true,
+    options: ["In 7 days", "In 14 days", "In 21 days", "In 30 days"],
   },
 ];
 
@@ -112,32 +118,56 @@ const aiExtraQuestionPool: IntakeQuestion[] = [
     key: "triggers",
     label: "Biggest triggers",
     placeholder: "coffee, commute, after meals",
+    required: true,
+    options: [
+      "Coffee / tea",
+      "Commute",
+      "After meals",
+      "Stress moments",
+      "Social / friends",
+    ],
   },
   {
     key: "motivation",
     label: "Why are you quitting?",
     placeholder: "run 5K, play with kids, save money",
     multiline: true,
+    required: true,
+    options: [
+      "Family / kids",
+      "Health",
+      "Fitness goal",
+      "Save money",
+      "Career",
+    ],
   },
   {
     key: "stress",
     label: "Stress moments",
     placeholder: "late nights, deadlines, arguments",
+    required: true,
+    options: ["Deadlines", "Late nights", "Conflict", "Loneliness", "Boredom"],
   },
   {
     key: "support",
     label: "Who supports you?",
     placeholder: "partner, friend, coworker",
+    required: true,
+    options: ["Partner", "Family", "Friend", "Coworker", "Support group"],
   },
   {
     key: "reward",
     label: "Small rewards",
     placeholder: "movie night, new book, takeaway",
+    required: true,
+    options: ["Movie night", "New book", "Takeaway", "Massage", "Day trip"],
   },
   {
     key: "replacement",
     label: "Preferred replacements",
     placeholder: "tea, gum, mints, walk",
+    required: true,
+    options: ["Tea", "Gum", "Mints", "Walk", "Water"],
   },
 ];
 
@@ -157,25 +187,96 @@ const defaultIntakeQuestions = (): IntakeQuestion[] => [
 ];
 
 const feedbackQuestionPool: FeedbackQuestion[] = [
-  { id: "craving-shift", prompt: "How did cravings change today?" },
-  { id: "hardest-moment", prompt: "What was the hardest moment?" },
+  {
+    id: "craving-shift",
+    prompt: "How did cravings change today?",
+    required: true,
+    options: [
+      "Much worse",
+      "Slightly worse",
+      "Same",
+      "Slightly better",
+      "Much better",
+    ],
+  },
+  {
+    id: "hardest-moment",
+    prompt: "What was the hardest moment?",
+    required: true,
+    options: [
+      "Morning",
+      "Afternoon",
+      "Evening",
+      "Late night",
+      "No hard moments",
+    ],
+  },
   {
     id: "replacement",
     prompt: "Which replacement or coping tactic worked best?",
+    required: true,
+    options: [
+      "Deep breathing",
+      "Gum/lozenge",
+      "Walk",
+      "Call a friend",
+      "Cold water",
+    ],
   },
-  { id: "mood-energy", prompt: "Mood or sleep changes?" },
-  { id: "freeform", prompt: "Anything else we should tweak?" },
-  { id: "triggers", prompt: "Any new triggers show up?" },
-  { id: "confidence", prompt: "How confident are you for tomorrow? (1-10)" },
-  { id: "urge-time", prompt: "When were urges strongest today?" },
-  { id: "support", prompt: "Did support from others help today?" },
-  { id: "reward", prompt: "What small reward will you set for tomorrow?" },
+  {
+    id: "mood-energy",
+    prompt: "Mood or sleep changes?",
+    required: true,
+    options: [
+      "Much worse",
+      "A bit worse",
+      "No change",
+      "A bit better",
+      "Much better",
+    ],
+  },
+  {
+    id: "triggers",
+    prompt: "Any new triggers show up?",
+    options: ["None", "Work stress", "Social", "After meals", "Commute"],
+  },
+  {
+    id: "confidence",
+    prompt: "How confident are you for tomorrow?",
+    options: ["1-3", "4-5", "6-7", "8-9", "10"],
+  },
+  {
+    id: "urge-time",
+    prompt: "When were urges strongest today?",
+    required: true,
+    options: ["Morning", "Afternoon", "Evening", "Night", "No urges"],
+  },
+  {
+    id: "support",
+    prompt: "Did support from others help today?",
+    required: true,
+    options: ["No", "A little", "Somewhat", "A lot", "Did not seek support"],
+  },
+  {
+    id: "reward",
+    prompt: "What small reward will you set for tomorrow?",
+    required: true,
+    options: [
+      "Treat/meal",
+      "Relax time",
+      "Buy small item",
+      "Activity",
+      "Call friend",
+    ],
+  },
 ];
 
 const pickFeedbackQuestions = (): FeedbackQuestion[] => {
   const shuffled = [...feedbackQuestionPool].sort(() => Math.random() - 0.5);
   const target = Math.max(3, Math.min(5, Math.floor(Math.random() * 3) + 3)); // 3-5 questions
-  return shuffled.slice(0, Math.min(target, feedbackQuestionPool.length));
+  return shuffled
+    .slice(0, Math.min(target, feedbackQuestionPool.length))
+    .map((q) => ({ ...q, required: q.required ?? true }));
 };
 
 // Export-friendly alias if callers want the raw pool (non-randomized)
