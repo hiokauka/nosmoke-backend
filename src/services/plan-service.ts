@@ -59,11 +59,11 @@ export type PlanResponse = {
 export type PlanService = {
   getExistingPlan(): PlanResponse | null;
   generatePlan(
-    profile: Profile,
+    profile: Partial<Profile>,
     intakeQuestions?: IntakeQuestion[],
   ): PlanResponse;
   generateNextFromFeedback(params: {
-    profile: Profile;
+    profile: Partial<Profile>;
     intakeQuestions?: IntakeQuestion[];
     completion?: { done: number; total: number };
     answers?: Record<string, string>;
@@ -693,6 +693,53 @@ const buildPlanResponse = (
 
 let currentPlan: PlanResponse | null = null;
 
+const parseCigsPerDayInput = (val: unknown): number => {
+  if (typeof val === "number" && Number.isFinite(val) && val > 0) return val;
+  const str = String(val || "").trim();
+  const direct = Number(str);
+  if (!Number.isNaN(direct) && direct > 0) return direct;
+  if (str.includes("-")) {
+    const [lo, hi] = str.split("-").map((p) => Number(p.replace(/\D/g, "")));
+    if (!Number.isNaN(lo) && !Number.isNaN(hi) && hi >= lo) return hi;
+  }
+  if (str.startsWith("<")) {
+    const num = Number(str.replace(/\D/g, ""));
+    if (!Number.isNaN(num) && num > 0) return Math.max(1, num - 1);
+  }
+  if (str.endsWith("+")) {
+    const num = Number(str.replace(/\D/g, ""));
+    if (!Number.isNaN(num) && num > 0) return num;
+  }
+  return 0;
+};
+
+const toTriggerArray = (val: unknown): string[] => {
+  if (Array.isArray(val)) return val.map((t) => String(t)).filter(Boolean);
+  return String(val || "")
+    .split(",")
+    .map((t) => t.trim())
+    .filter(Boolean);
+};
+
+const normalizeProfileInput = (
+  input: Partial<Profile>,
+  fallback?: Profile | null,
+): Profile => {
+  const base = fallback || ({} as Profile);
+  return {
+    name: input.name || base.name || "",
+    gender: input.gender || base.gender || "",
+    age: input.age || base.age || "",
+    cigarettesPerDay:
+      typeof input.cigarettesPerDay === "number"
+        ? input.cigarettesPerDay
+        : parseCigsPerDayInput(input.cigarettesPerDay),
+    quitDate: input.quitDate || base.quitDate,
+    triggers: toTriggerArray(input.triggers?.length ? input.triggers : base.triggers || []),
+    motivation: input.motivation || base.motivation || "",
+  };
+};
+
 // Mocked implementation; swap this with a real data/AI backed service without changing routes.
 const mockPlanService: PlanService = {
   getExistingPlan: () => {
@@ -713,15 +760,17 @@ const mockPlanService: PlanService = {
     return currentPlan;
   },
   generatePlan: (profile, intakeQuestions) => {
+    const normalized = normalizeProfileInput(profile, currentPlan?.profile);
     currentPlan = buildPlanResponse(
-      profile,
+      normalized,
       intakeQuestions ?? defaultIntakeQuestions(),
     );
     return currentPlan;
   },
   generateNextFromFeedback: ({ profile, intakeQuestions }) => {
+    const normalized = normalizeProfileInput(profile, currentPlan?.profile);
     currentPlan = buildPlanResponse(
-      profile,
+      normalized,
       intakeQuestions ?? defaultIntakeQuestions(),
     );
     return currentPlan;
