@@ -24,6 +24,9 @@ import {
 
 const plansCollection = collection(db, "plans");
 let currentPlan: PlanResponse | null = null;
+let lastIntakeExtrasSignature = "";
+let recentIntakeExtraKeys: string[] = [];
+let recentIntakeQuestionTexts: string[] = [];
 
 const nowIso = () => new Date().toISOString();
 const aiDebugEnabled =
@@ -47,6 +50,7 @@ type AiPlanShape = {
   plan: PlanBlock[];
   feedbackQuestions?: FeedbackQuestion[];
   cravingBreakers?: CravingBreaker[];
+  batchDurationDays?: number;
   cadence?: Cadence;
   stage?: "early" | "mid" | "late";
 };
@@ -65,6 +69,13 @@ type StageInfo = {
   elapsedDays: number;
   remainingDays: number;
   totalDays: number;
+};
+
+type BatchWindow = {
+  start: Date;
+  end: Date;
+  totalDays: number;
+  isFinalBatch: boolean;
 };
 
 const hydratePlan = (data: PlanResponse): PlanResponse => {
@@ -95,6 +106,32 @@ const persistPlan = async (plan: PlanResponse): Promise<PlanResponse> => {
   await setDoc(docRef, payload);
   currentPlan = payload;
   return payload;
+};
+
+const persistPlanBestEffort = async (
+  plan: PlanResponse,
+): Promise<PlanResponse> => {
+  currentPlan = plan;
+
+  try {
+    const persisted = await Promise.race<PlanResponse>([
+      persistPlan(plan),
+      new Promise<PlanResponse>((_, reject) => {
+        setTimeout(() => reject(new Error("Firestore persist timeout")), 4000);
+      }),
+    ]);
+    logAi("persist:success", { id: persisted.id });
+    return persisted;
+  } catch (err) {
+    logAi("persist:failed", {
+      id: plan.id,
+      message: err instanceof Error ? err.message : String(err),
+    });
+    return {
+      ...plan,
+      updatedAt: nowIso(),
+    };
+  }
 };
 
 const extractJsonPayload = (text: string): string | null => {
@@ -134,6 +171,29 @@ const toValidDate = (value?: string): Date | null => {
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 };
 
+const startOfDay = (value: Date): Date => {
+  const next = new Date(value);
+  next.setHours(0, 0, 0, 0);
+  return next;
+};
+
+const addDays = (value: Date, days: number): Date => {
+  const next = new Date(value);
+  next.setDate(next.getDate() + days);
+  return next;
+};
+
+const formatIsoDate = (value: Date): string => {
+  return value.toISOString().slice(0, 10);
+};
+
+const formatDdMmYyyy = (value: Date): string => {
+  const dd = String(value.getDate()).padStart(2, "0");
+  const mm = String(value.getMonth() + 1).padStart(2, "0");
+  const yyyy = value.getFullYear();
+  return `${dd}/${mm}/${yyyy}`;
+};
+
 const diffDays = (from: Date, to: Date): number => {
   const ms = to.getTime() - from.getTime();
   return Math.max(0, Math.floor(ms / (1000 * 60 * 60 * 24)));
@@ -168,6 +228,152 @@ const computeStageInfo = (params: {
   else if (ratio >= 0.2) stage = "mid";
 
   return { stage, elapsedDays, remainingDays, totalDays };
+};
+
+const computeBatchWindow = (params: {
+  quitDate?: string;
+  previousBatchDeadline?: string;
+}): BatchWindow => {
+  const today = startOfDay(new Date());
+  const quit = toValidDate(params.quitDate);
+  const quitDay = quit ? startOfDay(quit) : null;
+  const previousDeadline = toValidDate(params.previousBatchDeadline);
+  const previousEnd = previousDeadline ? startOfDay(previousDeadline) : null;
+
+  let start = previousEnd ? addDays(previousEnd, 1) : today;
+  if (start < today) start = today;
+
+  if (quitDay && start > quitDay) {
+    start = quitDay;
+  }
+
+  let end = addDays(start, 6);
+  if (quitDay && end > quitDay) {
+    end = quitDay;
+  }
+
+  const totalDays = Math.max(1, diffDays(start, end) + 1);
+  const isFinalBatch = Boolean(quitDay && end.getTime() >= quitDay.getTime());
+
+  return { start, end, totalDays, isFinalBatch };
+};
+
+const extractDayNumbers = (timeframe: string): number[] => {
+  const matches = timeframe.match(/\d+/g) || [];
+  return matches.map((m) => Number(m)).filter((n) => Number.isFinite(n));
+};
+
+const logCadenceTimeframeFit = (
+  cadence: Cadence | undefined,
+  planBlocks: PlanBlock[],
+  batchDays: number,
+) => {
+  if (!cadence || !planBlocks.length) return;
+
+  const outOfRange = planBlocks.some((block) => {
+    const days = extractDayNumbers(block.timeframe || "");
+    return days.some((day) => day < 1 || day > batchDays);
+  });
+
+  logAi("cadence:timeframe-fit", {
+    cadenceType: cadence.type,
+    batchDays,
+    blockCount: planBlocks.length,
+    outOfRange,
+    timeframes: planBlocks.map((block) => block.timeframe),
+  });
+};
+
+const normalizeBatchDurationDays = (
+  requested: number | undefined,
+  maxAllowedDays: number,
+): number => {
+  const asNumber = Number(requested);
+  if (!Number.isFinite(asNumber)) {
+    return Math.max(1, Math.min(7, maxAllowedDays));
+  }
+  return Math.max(
+    1,
+    Math.min(7, Math.min(maxAllowedDays, Math.floor(asNumber))),
+  );
+};
+
+const getDynamicDurationUpperBound = (
+  stageInfo: StageInfo,
+  batchWindow: BatchWindow,
+): number => {
+  const remainingDaysCap =
+    stageInfo.remainingDays > 0
+      ? stageInfo.remainingDays
+      : batchWindow.totalDays;
+  return Math.max(1, Math.min(7, batchWindow.totalDays, remainingDaysCap));
+};
+
+const cadenceDaysFromType = (type: Cadence["type"] | undefined): number => {
+  if (type === "daily") return 1;
+  if (type === "2-day") return 2;
+  if (type === "3-day") return 3;
+  return 7;
+};
+
+const normalizeCadenceForBatch = (
+  cadence: Cadence | undefined,
+  batchTotalDays: number,
+): Cadence => {
+  const requested = Number(cadence?.days || cadenceDaysFromType(cadence?.type));
+  const days = Math.max(
+    1,
+    Math.min(7, Math.min(batchTotalDays, requested || 1)),
+  );
+  const type: Cadence["type"] =
+    days === 1
+      ? "daily"
+      : days === 2
+        ? "2-day"
+        : days === 3
+          ? "3-day"
+          : "weekly";
+
+  return {
+    type,
+    days,
+    rationale: cadence?.rationale,
+  };
+};
+
+const applyStrictDateTimeframes = (
+  blocks: PlanBlock[],
+  batchWindow: BatchWindow,
+): PlanBlock[] => {
+  if (!blocks.length) return blocks;
+
+  const chunkDays = Math.max(
+    1,
+    Math.ceil(batchWindow.totalDays / Math.max(1, blocks.length)),
+  );
+  const windows: Array<{ start: Date; end: Date }> = [];
+  let cursor = startOfDay(batchWindow.start);
+  const batchEnd = startOfDay(batchWindow.end);
+
+  while (cursor.getTime() <= batchEnd.getTime()) {
+    const endCandidate = addDays(cursor, chunkDays - 1);
+    const end =
+      endCandidate.getTime() > batchEnd.getTime() ? batchEnd : endCandidate;
+    windows.push({ start: cursor, end });
+    cursor = addDays(end, 1);
+  }
+
+  if (!windows.length) {
+    windows.push({ start: batchWindow.start, end: batchWindow.end });
+  }
+
+  return blocks.map((block, index) => {
+    const window = windows[Math.min(index, windows.length - 1)];
+    return {
+      ...block,
+      timeframe: `${formatDdMmYyyy(window.start)} - ${formatDdMmYyyy(window.end)}`,
+    };
+  });
 };
 
 const parseAiJson = <T>(text: string): T | null => {
@@ -364,6 +570,81 @@ const normalizeIntakeQuestions = (input: unknown): IntakeQuestion[] => {
     .filter((q): q is IntakeQuestion => Boolean(q));
 };
 
+const signatureForQuestions = (questions: IntakeQuestion[]): string =>
+  questions.map((q) => `${q.key}:${q.label}`).join("|");
+
+const dedupeQuestionsByKey = (
+  questions: IntakeQuestion[],
+): IntakeQuestion[] => {
+  const seen = new Set<string>();
+  const unique: IntakeQuestion[] = [];
+  questions.forEach((question) => {
+    if (seen.has(question.key)) return;
+    seen.add(question.key);
+    unique.push(question);
+  });
+  return unique;
+};
+
+const tokenize = (value: string): string[] =>
+  (value.toLowerCase().match(/[a-z0-9]+/g) || []).filter(
+    (token) => token.length > 2,
+  );
+
+const toTokenSet = (value: string): Set<string> => new Set(tokenize(value));
+
+const questionText = (question: IntakeQuestion): string =>
+  `${question.label} ${question.options.join(" ")}`;
+
+const jaccard = (a: Set<string>, b: Set<string>): number => {
+  if (!a.size || !b.size) return 0;
+  let intersection = 0;
+  a.forEach((token) => {
+    if (b.has(token)) intersection += 1;
+  });
+  const union = a.size + b.size - intersection;
+  return union ? intersection / union : 0;
+};
+
+const filterDiverseIntakeQuestions = (
+  questions: IntakeQuestion[],
+  baseQuestions: IntakeQuestion[],
+): IntakeQuestion[] => {
+  const baseTokenSets = baseQuestions.map((question) =>
+    toTokenSet(questionText(question)),
+  );
+  const recentTokenSets = recentIntakeQuestionTexts
+    .map((text) => toTokenSet(text))
+    .filter((set) => set.size > 0);
+  const selected: IntakeQuestion[] = [];
+  const selectedTokenSets: Set<string>[] = [];
+  const overlapThreshold = 0.45;
+
+  questions.forEach((question) => {
+    const tokens = toTokenSet(questionText(question));
+    if (tokens.size < 3) return;
+
+    const hasTooMuchOverlap = [...baseTokenSets, ...recentTokenSets, ...selectedTokenSets].some(
+      (existing) => jaccard(tokens, existing) >= overlapThreshold,
+    );
+    if (hasTooMuchOverlap) return;
+
+    selected.push(question);
+    selectedTokenSets.push(tokens);
+  });
+
+  return selected;
+};
+
+const shuffled = <T>(items: T[]): T[] => {
+  const next = [...items];
+  for (let i = next.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [next[i], next[j]] = [next[j], next[i]];
+  }
+  return next;
+};
+
 const normalizePlanBlocks = (input: unknown): PlanBlock[] => {
   if (!Array.isArray(input)) return [];
   return input
@@ -409,26 +690,68 @@ const normalizeFeedbackQuestions = (input: unknown): FeedbackQuestion[] => {
   return result;
 };
 
+const BREAKER_COLOR_POOL = [
+  "#1E3A5F",
+  "#245D53",
+  "#5A3A70",
+  "#4F4A1F",
+  "#6A2F45",
+  "#1F4F6A",
+  "#3E2F5F",
+  "#2E5A3D",
+];
+
+const shuffleColors = (colors: string[]): string[] => {
+  const next = [...colors];
+  for (let i = next.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [next[i], next[j]] = [next[j], next[i]];
+  }
+  return next;
+};
+
+const applyBreakerColors = (breakers: CravingBreaker[]): CravingBreaker[] => {
+  if (!breakers.length) return [];
+  const shuffled = shuffleColors(BREAKER_COLOR_POOL);
+  return breakers.map((breaker, index) => ({
+    ...breaker,
+    color: shuffled[index % shuffled.length],
+  }));
+};
+
 const normalizeCravingBreakers = (input: unknown): CravingBreaker[] => {
   if (!Array.isArray(input)) return [];
   const result: CravingBreaker[] = [];
   input.forEach((item) => {
     const label = String((item as any)?.label || "").trim();
     const detail = String((item as any)?.detail || "").trim();
-    const color = String((item as any)?.color || "").trim();
     if (!label || !detail) return;
-    const next: CravingBreaker = color
-      ? { label, detail, color }
-      : { label, detail };
-    result.push(next);
+    result.push({ label, detail });
   });
-  return result;
+  return applyBreakerColors(result);
 };
 
 const getAiIntakeExtras = async (
   baseQuestions: IntakeQuestion[],
 ): Promise<IntakeQuestion[]> => {
-  const prompt = `Generate extra smoking-cessation intake questions in JSON.
+  const baseKeys = baseQuestions.map((q) => q.key);
+  const avoidedKeys = recentIntakeExtraKeys.slice(0, 10);
+  const avoidedTexts = recentIntakeQuestionTexts.slice(0, 6);
+  const diversityThemes = [
+    "social triggers",
+    "routine habits",
+    "stress & emotion",
+    "environment & cues",
+    "support & accountability",
+    "past quit attempts",
+    "replacement behaviors",
+    "reward design",
+  ];
+
+  for (let attempt = 1; attempt <= 5; attempt += 1) {
+    const nonce = Math.random().toString(36).slice(2, 8);
+    const themePack = shuffled(diversityThemes).slice(0, 4);
+    const prompt = `Generate extra smoking-cessation intake questions in JSON.
 
 Return ONLY JSON object:
 {
@@ -445,38 +768,97 @@ Return ONLY JSON object:
 }
 
 Rules:
-- Generate exactly 3 extra questions.
-- Do NOT repeat these base keys: ${baseQuestions.map((q) => q.key).join(", ")}.
+- Generate 2 to 4 questions.
+- Do NOT repeat these base keys: ${baseKeys.join(", ")}.
+- Prefer not to reuse these recent extra keys: ${avoidedKeys.join(", ") || "none"}.
+- Avoid semantic repeats of these recent question styles: ${avoidedTexts.join(" | ") || "none"}.
 - Questions should be actionable for building a quit-smoking plan.
 - Keep each options array between 3 and 6 choices.
+- Prioritize variety across runs.
+- Cover at least 3 distinct themes from this focus set: ${themePack.join(", ")}.
+- Avoid demographic questions (gender, age, cigarettes/day, quit date).
+- Avoid near-duplicate wording across generated questions.
+- Use this run id to diversify output: ${nonce}
+- Optional focus themes: ${diversityThemes.join(", ")}.
 `;
 
-  const rawText = await generateWithGemini(prompt);
-  const parsed = await parseWithRepair<AiIntakeExtrasShape>(
-    rawText,
-    "extraQuestions",
-  );
-  const normalized = normalizeIntakeQuestions(parsed?.extraQuestions);
-  if (!normalized.length) {
-    throw new Error("AI intake extras are missing or invalid");
+    const rawText = await generateWithGemini(prompt, {
+      temperature: 0.65,
+      maxOutputTokens: 1600,
+    });
+    const parsed = await parseWithRepair<AiIntakeExtrasShape>(
+      rawText,
+      "extraQuestions",
+    );
+
+    const normalized = filterDiverseIntakeQuestions(
+      dedupeQuestionsByKey(
+        normalizeIntakeQuestions(parsed?.extraQuestions).filter(
+          (question) => !baseKeys.includes(question.key),
+        ),
+      ),
+      baseQuestions,
+    ).slice(0, 4);
+
+    const fallbackNormalized = dedupeQuestionsByKey(
+      normalizeIntakeQuestions(parsed?.extraQuestions).filter(
+        (question) => !baseKeys.includes(question.key),
+      ),
+    ).slice(0, 4);
+
+    const signature = signatureForQuestions(normalized);
+    const isRepeat = Boolean(
+      signature && signature === lastIntakeExtrasSignature,
+    );
+
+    logAi("intake:attempt", {
+      attempt,
+      nonce,
+      themePack,
+      normalizedCount: normalized.length,
+      fallbackCount: fallbackNormalized.length,
+      isRepeat,
+      keys: normalized.map((q) => q.key),
+    });
+
+    const result = normalized.length >= 2 ? normalized : fallbackNormalized;
+
+    if (!result.length) continue;
+    if (attempt < 3 && isRepeat) continue;
+
+    lastIntakeExtrasSignature = signatureForQuestions(result);
+    recentIntakeExtraKeys = dedupeQuestionsByKey(result)
+      .map((q) => q.key)
+      .concat(recentIntakeExtraKeys)
+      .slice(0, 20);
+    recentIntakeQuestionTexts = result
+      .map((q) => questionText(q))
+      .concat(recentIntakeQuestionTexts)
+      .slice(0, 20);
+    return result;
   }
 
-  return normalized.slice(0, 4);
+  throw new Error("AI intake extras are missing or invalid");
 };
 
 const generatePlanWithAi = async (
   profile: Profile,
   stageInfo: StageInfo,
+  batchWindow: BatchWindow,
   intakeQuestions?: IntakeQuestion[],
   answers?: Record<string, string>,
 ): Promise<AiPlanShape> => {
+  const durationUpperBoundDays = getDynamicDurationUpperBound(
+    stageInfo,
+    batchWindow,
+  );
   const prompt = `You are a quit-smoking coach. Return ONLY valid JSON for the plan package:
 {
   "summary": string,
+  "batchDurationDays": number,
   "plan": [ { "title": string, "timeframe": string, "focus": string, "actions": string[] } ],
   "feedbackQuestions": [ { "id": string, "prompt": string, "required": boolean, "options": string[] } ],
-  "cravingBreakers": [ { "label": string, "detail": string, "color": string } ],
-  "cadence": { "type": "daily" | "2-day" | "3-day" | "weekly", "days"?: number, "rationale"?: string },
+  "cravingBreakers": [ { "label": string, "detail": string } ],
   "stage": "early" | "mid" | "late"
 }
 Rules:
@@ -485,6 +867,14 @@ Rules:
 - Feedback questions: 3 to 5
 - Craving breakers: 2 to 4
 - Keep concise and personalized.
+- This response is ONLY for the current batch window, not the entire quit journey.
+- Set batchDurationDays to an integer from 1..${durationUpperBoundDays}.
+- batchDurationDays must not exceed durationUpperBoundDays.
+- Use batchDurationDays as the duration for this batch.
+- Every timeframe must use strict format: dd/mm/yyyy - dd/mm/yyyy
+- No words like Today/Tomorrow/This week in timeframe.
+- Each timeframe must stay inside the date window from batchStart to batchMaxEnd.
+- If this is final batch, actions should prepare for quit-date readiness and maintenance.
 
 Backend stage (authoritative):
 stage=${stageInfo.stage}
@@ -492,6 +882,14 @@ elapsedDays=${stageInfo.elapsedDays}
 remainingDays=${stageInfo.remainingDays}
 totalJourneyDays=${stageInfo.totalDays}
 Use this stage context when crafting plan actions.
+
+Batch window (authoritative):
+batchStart=${formatIsoDate(batchWindow.start)}
+batchMaxEnd=${formatIsoDate(batchWindow.end)}
+batchMaxDays=${batchWindow.totalDays}
+durationUpperBoundDays=${durationUpperBoundDays}
+batchIsFinal=${batchWindow.isFinalBatch}
+All timeframe references must stay within this date range.
 
 User profile:
 name=${profile.name || "You"}
@@ -504,7 +902,10 @@ motivation=${profile.motivation || ""}
 intakeQuestions=${JSON.stringify(intakeQuestions || [])}
 answers=${JSON.stringify(answers || {})}
 `;
-  const rawText = await generateWithGemini(prompt);
+  const rawText = await generateWithGemini(prompt, {
+    temperature: 0.72,
+    maxOutputTokens: 1800,
+  });
   const parsed = await parseWithRepair<AiPlanShape>(rawText, "summary");
 
   const normalizedPlan = normalizePlanBlocks(parsed?.plan);
@@ -531,6 +932,7 @@ answers=${JSON.stringify(answers || {})}
 const generatePlanInternal = async (
   profile: Profile,
   stageInfo: StageInfo,
+  batchWindow: BatchWindow,
   journeyStartAt: string,
   intakeQuestions?: IntakeQuestion[],
   answers?: Record<string, string>,
@@ -538,18 +940,55 @@ const generatePlanInternal = async (
   const aiPlan = await generatePlanWithAi(
     profile,
     stageInfo,
+    batchWindow,
     intakeQuestions,
     answers,
+  );
+  const durationUpperBoundDays = getDynamicDurationUpperBound(
+    stageInfo,
+    batchWindow,
+  );
+  const batchDurationDays = normalizeBatchDurationDays(
+    aiPlan.batchDurationDays,
+    durationUpperBoundDays,
+  );
+  const resolvedBatchEnd = addDays(batchWindow.start, batchDurationDays - 1);
+  const cappedBatchEnd =
+    resolvedBatchEnd.getTime() > batchWindow.end.getTime()
+      ? batchWindow.end
+      : resolvedBatchEnd;
+  const resolvedBatchWindow: BatchWindow = {
+    start: batchWindow.start,
+    end: cappedBatchEnd,
+    totalDays: Math.max(1, diffDays(batchWindow.start, cappedBatchEnd) + 1),
+    isFinalBatch:
+      batchWindow.isFinalBatch &&
+      cappedBatchEnd.getTime() >= batchWindow.end.getTime(),
+  };
+  const normalizedCadence = normalizeCadenceForBatch(
+    aiPlan.cadence,
+    resolvedBatchWindow.totalDays,
+  );
+  const strictTimeframedPlan = applyStrictDateTimeframes(
+    aiPlan.plan || [],
+    resolvedBatchWindow,
+  );
+  logCadenceTimeframeFit(
+    normalizedCadence,
+    strictTimeframedPlan,
+    resolvedBatchWindow.totalDays,
   );
   const timestamp = nowIso();
   return {
     id: doc(plansCollection).id,
     summary: aiPlan.summary,
-    plan: aiPlan.plan || [],
+    plan: strictTimeframedPlan,
     feedbackQuestions: aiPlan.feedbackQuestions || [],
     cravingBreakers: aiPlan.cravingBreakers || [],
-    cadence: aiPlan.cadence,
+    batchDurationDays: resolvedBatchWindow.totalDays,
+    cadence: normalizedCadence,
     stage: stageInfo.stage,
+    batchDeadline: resolvedBatchWindow.end.toISOString(),
     intakeQuestions,
     profile,
     status: "active",
@@ -579,17 +1018,21 @@ export const planService: PlanService = {
       quitDate: normalized.quitDate,
       forceEarly: true,
     });
+    const batchWindow = computeBatchWindow({
+      quitDate: normalized.quitDate,
+    });
     const questionSet = intakeQuestions?.length
       ? intakeQuestions
       : await planService.getIntakeQuestions();
     const plan = await generatePlanInternal(
       normalized,
       stageInfo,
+      batchWindow,
       journeyStartAt,
       questionSet,
       answers,
     );
-    return persistPlan(plan);
+    return persistPlanBestEffort(plan);
   },
 
   generateNextFromFeedback: async ({ profile, intakeQuestions, answers }) => {
@@ -600,17 +1043,22 @@ export const planService: PlanService = {
       quitDate: normalized.quitDate,
       forceEarly: false,
     });
+    const batchWindow = computeBatchWindow({
+      quitDate: normalized.quitDate,
+      previousBatchDeadline: currentPlan?.batchDeadline,
+    });
     const questionSet = intakeQuestions?.length
       ? intakeQuestions
       : await planService.getIntakeQuestions();
     const plan = await generatePlanInternal(
       normalized,
       stageInfo,
+      batchWindow,
       journeyStartAt,
       questionSet,
       answers,
     );
-    return persistPlan(plan);
+    return persistPlanBestEffort(plan);
   },
 
   setStatus: async ({ id, status }) => {

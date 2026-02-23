@@ -46,6 +46,7 @@ export type PlanResponse = {
   summary: string;
   plan: PlanBlock[];
   savings?: number;
+  batchDurationDays?: number;
   batchDeadline?: string;
   status?: "inactive" | "active" | "expired";
   cadence?: Cadence;
