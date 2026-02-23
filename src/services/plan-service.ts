@@ -13,6 +13,7 @@ import {
 import { db } from "../firebase";
 import { intakeQuestionService, normalizeProfileInput } from "./plan-engine";
 import {
+  ActionStatus,
   Cadence,
   CravingBreaker,
   FeedbackQuestion,
@@ -77,6 +78,36 @@ type BatchWindow = {
   end: Date;
   totalDays: number;
   isFinalBatch: boolean;
+};
+
+const isValidActionStatus = (value: unknown): value is ActionStatus =>
+  value === "todo" || value === "done" || value === "snoozed";
+
+const makeActionId = (blockIndex: number, actionIndex: number, title: string) =>
+  `${blockIndex}-${actionIndex}-${title}`;
+
+const buildInitialActionStatus = (
+  planBlocks: PlanBlock[],
+): Record<string, ActionStatus> => {
+  const next: Record<string, ActionStatus> = {};
+  planBlocks.forEach((block, blockIndex) => {
+    block.actions.forEach((_, actionIndex) => {
+      next[makeActionId(blockIndex, actionIndex, block.title)] = "todo";
+    });
+  });
+  return next;
+};
+
+const sanitizeStatuses = (
+  statuses?: Record<string, unknown>,
+): Record<string, ActionStatus> => {
+  const next: Record<string, ActionStatus> = {};
+  if (!statuses) return next;
+  Object.entries(statuses).forEach(([key, value]) => {
+    if (!key) return;
+    if (isValidActionStatus(value)) next[key] = value;
+  });
+  return next;
 };
 
 const hydratePlan = (data: PlanResponse): PlanResponse => {
@@ -1004,12 +1035,14 @@ const generatePlanInternal = async (
     aiPlan.feedbackQuestions || [],
     resolvedBatchWindow.isFinalBatch,
   );
+  const actionStatus = buildInitialActionStatus(strictTimeframedPlan);
   return {
     id: doc(plansCollection).id,
     summary: aiPlan.summary,
     plan: strictTimeframedPlan,
     feedbackQuestions,
     cravingBreakers: aiPlan.cravingBreakers || [],
+    actionStatus,
     batchDurationDays: resolvedBatchWindow.totalDays,
     isFinalBatch: resolvedBatchWindow.isFinalBatch,
     cadence: normalizedCadence,
@@ -1097,6 +1130,43 @@ export const planService: PlanService = {
       status: updated.status,
       updatedAt: updated.updatedAt,
     });
+    currentPlan = updated;
+    return updated;
+  },
+
+  updateProgress: async ({ id, actionId, status, statuses }) => {
+    const docRef = doc(plansCollection, id);
+    const snap = await getDoc(docRef);
+    if (!snap.exists()) return null;
+
+    const data = snap.data() as PlanResponse;
+    const existing = sanitizeStatuses(
+      (data.actionStatus || {}) as Record<string, unknown>,
+    );
+    const incoming = sanitizeStatuses(statuses as Record<string, unknown>);
+    const merged: Record<string, ActionStatus> = {
+      ...existing,
+      ...incoming,
+    };
+
+    if (actionId && isValidActionStatus(status)) {
+      merged[actionId] = status;
+    }
+
+    const updatedAt = nowIso();
+    const updated: PlanResponse = {
+      ...data,
+      actionStatus: merged,
+      lastActionId: actionId,
+      updatedAt,
+    };
+
+    await updateDoc(docRef, {
+      actionStatus: merged,
+      lastActionId: actionId || null,
+      updatedAt,
+    });
+
     currentPlan = updated;
     return updated;
   },

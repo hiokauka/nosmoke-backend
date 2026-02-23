@@ -40,6 +40,7 @@ export type FeedbackQuestion = {
 };
 
 export type CravingBreaker = { label: string; detail: string; color?: string };
+export type ActionStatus = "todo" | "done" | "snoozed";
 
 export type PlanResponse = {
   id: string;
@@ -55,6 +56,8 @@ export type PlanResponse = {
   feedbackQuestions?: FeedbackQuestion[];
   intakeQuestions?: IntakeQuestion[];
   cravingBreakers?: CravingBreaker[];
+  actionStatus?: Record<string, ActionStatus>;
+  lastActionId?: string;
   profile?: Profile;
   createdAt?: string;
   updatedAt?: string;
@@ -77,6 +80,12 @@ export type PlanService = {
   setStatus(params: {
     id: string;
     status: "inactive" | "active" | "expired";
+  }): Promise<PlanResponse | null>;
+  updateProgress(params: {
+    id: string;
+    actionId?: string;
+    status?: ActionStatus;
+    statuses?: Record<string, ActionStatus>;
   }): Promise<PlanResponse | null>;
   deletePlan(id: string): Promise<boolean>;
 };

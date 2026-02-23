@@ -76,7 +76,7 @@ router.post("/generate", async (req, res) => {
   }
 });
 
-router.post("/:id/status", async (req, res) => {
+const handleStatusUpdate = async (req: any, res: any) => {
   const { status } = req.body || {};
   if (!status || !["inactive", "active", "expired"].includes(status)) {
     return res.status(400).json({ ok: false, error: "Invalid status" });
@@ -93,6 +93,30 @@ router.post("/:id/status", async (req, res) => {
     return res
       .status(500)
       .json({ ok: false, error: "Failed to update status" });
+  }
+};
+
+router.post("/:id/status", handleStatusUpdate);
+router.patch("/:id/status", handleStatusUpdate);
+
+router.patch("/:id/progress", async (req, res) => {
+  try {
+    const { actionId, status, statuses } = req.body || {};
+    const updated = await planService.updateProgress({
+      id: req.params.id,
+      actionId,
+      status,
+      statuses,
+    });
+    if (!updated) {
+      return res.status(404).json({ ok: false, error: "Plan not found" });
+    }
+    return res.json(updated as PlanResponse);
+  } catch (err) {
+    console.error("/progress error", err);
+    return res
+      .status(500)
+      .json({ ok: false, error: "Failed to update progress" });
   }
 });
 
