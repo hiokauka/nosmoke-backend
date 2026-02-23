@@ -1,0 +1,82 @@
+import { v4 as uuid } from "uuid";
+
+export type PlanBlock = {
+  title: string;
+  timeframe: string;
+  focus: string;
+  actions: string[];
+};
+
+export type Profile = {
+  name: string;
+  gender?: string;
+  age?: string;
+  cigarettesPerDay: number;
+  quitDate?: string;
+  triggers: string[];
+  motivation?: string;
+};
+
+export type Cadence = {
+  type: "daily" | "3-day" | "weekly" | "2-day";
+  days?: number;
+  rationale?: string;
+};
+
+export type IntakeQuestion = {
+  key: string;
+  label: string;
+  placeholder?: string;
+  multiline?: boolean;
+  required?: boolean;
+  options: string[];
+};
+
+export type FeedbackQuestion = {
+  id: string;
+  prompt: string;
+  required?: boolean;
+  options: string[];
+};
+
+export type CravingBreaker = { label: string; detail: string; color?: string };
+
+export type PlanResponse = {
+  id: string;
+  summary: string;
+  plan: PlanBlock[];
+  savings?: number;
+  batchDeadline?: string;
+  status?: "inactive" | "active" | "expired";
+  cadence?: Cadence;
+  stage?: "early" | "mid" | "late";
+  feedbackQuestions?: FeedbackQuestion[];
+  intakeQuestions?: IntakeQuestion[];
+  cravingBreakers?: CravingBreaker[];
+  profile?: Profile;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type PlanService = {
+  getIntakeQuestions(): Promise<IntakeQuestion[]>;
+  getExistingPlan(): Promise<PlanResponse | null>;
+  generatePlan(
+    profile: Partial<Profile>,
+    intakeQuestions?: IntakeQuestion[],
+    answers?: Record<string, string>,
+  ): Promise<PlanResponse>;
+  generateNextFromFeedback(params: {
+    profile: Partial<Profile>;
+    intakeQuestions?: IntakeQuestion[];
+    completion?: { done: number; total: number };
+    answers?: Record<string, string>;
+  }): Promise<PlanResponse>;
+  setStatus(params: {
+    id: string;
+    status: "inactive" | "active" | "expired";
+  }): Promise<PlanResponse | null>;
+};
+
+// Convenience factory for IDs when callers need a standalone UUID
+export const newPlanId = () => uuid();
