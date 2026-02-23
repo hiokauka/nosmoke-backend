@@ -1,5 +1,6 @@
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -624,9 +625,11 @@ const filterDiverseIntakeQuestions = (
     const tokens = toTokenSet(questionText(question));
     if (tokens.size < 3) return;
 
-    const hasTooMuchOverlap = [...baseTokenSets, ...recentTokenSets, ...selectedTokenSets].some(
-      (existing) => jaccard(tokens, existing) >= overlapThreshold,
-    );
+    const hasTooMuchOverlap = [
+      ...baseTokenSets,
+      ...recentTokenSets,
+      ...selectedTokenSets,
+    ].some((existing) => jaccard(tokens, existing) >= overlapThreshold);
     if (hasTooMuchOverlap) return;
 
     selected.push(question);
@@ -688,6 +691,24 @@ const normalizeFeedbackQuestions = (input: unknown): FeedbackQuestion[] => {
     });
   });
   return result;
+};
+
+const FINAL_BATCH_FEEDBACK_QUESTION: FeedbackQuestion = {
+  id: "final-quit-status",
+  prompt: "Did you finally quit smoking?",
+  required: true,
+  options: ["Yes, I quit", "Not yet"],
+};
+
+const withFinalBatchQuestion = (
+  questions: FeedbackQuestion[],
+  isFinalBatch: boolean,
+): FeedbackQuestion[] => {
+  if (!isFinalBatch) return questions;
+  const withoutDuplicate = questions.filter(
+    (question) => question.id !== FINAL_BATCH_FEEDBACK_QUESTION.id,
+  );
+  return [...withoutDuplicate, FINAL_BATCH_FEEDBACK_QUESTION];
 };
 
 const BREAKER_COLOR_POOL = [
@@ -979,13 +1000,18 @@ const generatePlanInternal = async (
     resolvedBatchWindow.totalDays,
   );
   const timestamp = nowIso();
+  const feedbackQuestions = withFinalBatchQuestion(
+    aiPlan.feedbackQuestions || [],
+    resolvedBatchWindow.isFinalBatch,
+  );
   return {
     id: doc(plansCollection).id,
     summary: aiPlan.summary,
     plan: strictTimeframedPlan,
-    feedbackQuestions: aiPlan.feedbackQuestions || [],
+    feedbackQuestions,
     cravingBreakers: aiPlan.cravingBreakers || [],
     batchDurationDays: resolvedBatchWindow.totalDays,
+    isFinalBatch: resolvedBatchWindow.isFinalBatch,
     cadence: normalizedCadence,
     stage: stageInfo.stage,
     batchDeadline: resolvedBatchWindow.end.toISOString(),
@@ -1073,6 +1099,15 @@ export const planService: PlanService = {
     });
     currentPlan = updated;
     return updated;
+  },
+
+  deletePlan: async (id) => {
+    const docRef = doc(plansCollection, id);
+    const snap = await getDoc(docRef);
+    if (!snap.exists()) return false;
+    await deleteDoc(docRef);
+    if (currentPlan?.id === id) currentPlan = null;
+    return true;
   },
 };
 

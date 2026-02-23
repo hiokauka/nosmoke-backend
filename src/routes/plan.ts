@@ -96,6 +96,19 @@ router.post("/:id/status", async (req, res) => {
   }
 });
 
+router.delete("/:id", async (req, res) => {
+  try {
+    const deleted = await planService.deletePlan(req.params.id);
+    if (!deleted) {
+      return res.status(404).json({ ok: false, error: "Plan not found" });
+    }
+    return res.json({ ok: true });
+  } catch (err) {
+    console.error("/delete error", err);
+    return res.status(500).json({ ok: false, error: "Failed to delete plan" });
+  }
+});
+
 router.post("/:id/feedback", async (req, res) => {
   try {
     const {

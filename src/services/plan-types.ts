@@ -47,6 +47,7 @@ export type PlanResponse = {
   plan: PlanBlock[];
   savings?: number;
   batchDurationDays?: number;
+  isFinalBatch?: boolean;
   batchDeadline?: string;
   status?: "inactive" | "active" | "expired";
   cadence?: Cadence;
@@ -77,6 +78,7 @@ export type PlanService = {
     id: string;
     status: "inactive" | "active" | "expired";
   }): Promise<PlanResponse | null>;
+  deletePlan(id: string): Promise<boolean>;
 };
 
 // Convenience factory for IDs when callers need a standalone UUID
