@@ -47,3 +47,34 @@ export function requireAuth(
       res.status(401).json({ error: "Invalid or expired token" });
     });
 }
+
+/**
+ * Optional auth: if Authorization: Bearer is present, verify and set req.user; otherwise just next().
+ * Use for routes that accept either Bearer or x-user-id.
+ */
+export function optionalAuth(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): void {
+  const header = req.headers.authorization;
+  if (!header || !header.startsWith("Bearer ")) {
+    next();
+    return;
+  }
+
+  const idToken = header.slice(7);
+  adminAuth
+    .verifyIdToken(idToken)
+    .then((decoded: DecodedIdToken) => {
+      req.user = {
+        uid: decoded.uid,
+        email: decoded.email,
+        email_verified: decoded.email_verified,
+      };
+      next();
+    })
+    .catch(() => {
+      next();
+    });
+}

@@ -29,13 +29,13 @@ All endpoints require a valid **Bearer token** (the token returned by `/api/auth
   "data": {
     "name": "Ali",
     "age": 28,
+    "gender": "male",
     "cigarettesPerDay": "6-10",
     "firstCigaretteTime": "6_30",
     "yearsSmoking": 10,
     "spendPerDayRm": 14,
     "whyQuit": "health",
     "motivationLevel": 4,
-    "whenQuit": "within_7_days",
     "situationMost": "stress"
   }
 }
@@ -55,13 +55,13 @@ All endpoints require a valid **Bearer token** (the token returned by `/api/auth
 {
   "name": "Ali",
   "age": 28,
+  "gender": "male",
   "cigarettesPerDay": "6-10",
   "firstCigaretteTime": "6_30",
   "yearsSmoking": 10,
   "spendPerDayRm": 14,
   "whyQuit": "health",
   "motivationLevel": 4,
-  "whenQuit": "within_7_days",
   "situationMost": "stress"
 }
 ```
@@ -70,13 +70,13 @@ All endpoints require a valid **Bearer token** (the token returned by `/api/auth
 |-------|------|----------|------------------------|
 | `name` | string | Yes | - |
 | `age` | number | Yes | - |
+| `gender` | string | Yes | e.g. `"male"` \| `"female"` \| `"other"` \| `"prefer_not"` |
 | `cigarettesPerDay` | string | Yes | `"1-5"` \| `"6-10"` \| `"11-20"` \| `"21-30"` \| `"30+"` |
 | `firstCigaretteTime` | string | Yes | `"within_5"` \| `"6_30"` \| `"31_60"` \| `"after_60"` |
 | `yearsSmoking` | number | Yes | - |
 | `spendPerDayRm` | number | Yes | Money in RM per day |
 | `whyQuit` | string | Yes | `"health"` \| `"save_money"` \| `"family"` \| `"fitness"` \| `"personal_goal"` |
 | `motivationLevel` | number | Yes | 1–5 (1 = Not ready, 5 = Very determined) |
-| `whenQuit` | string | Yes | `"today"` \| `"within_7_days"` \| `"within_30_days"` |
 | `situationMost` | string | Yes | `"stress"` \| `"habit"` \| `"after_meals"` \| `"social"` \| `"boredom"` |
 
 **Response (200 OK):**
@@ -138,13 +138,13 @@ All user and onboarding information must be saved in **Firestore**.
 | `onboarding` | map (object) | Present only after onboarding is completed |
 | `onboarding.name` | string | |
 | `onboarding.age` | number | |
+| `onboarding.gender` | string | |
 | `onboarding.cigarettesPerDay` | string | `"1-5"` \| `"6-10"` \| … |
 | `onboarding.firstCigaretteTime` | string | `"within_5"` \| `"6_30"` \| … |
 | `onboarding.yearsSmoking` | number | |
 | `onboarding.spendPerDayRm` | number | |
 | `onboarding.whyQuit` | string | |
 | `onboarding.motivationLevel` | number | 1–5 |
-| `onboarding.whenQuit` | string | |
 | `onboarding.situationMost` | string | |
 | `onboarding.completedAt` | timestamp | Server timestamp when POST ran |
 | `createdAt` | timestamp | When user was created |
@@ -170,13 +170,13 @@ All user and onboarding information must be saved in **Firestore**.
 | `userId` | string |
 | `name` | string |
 | `age` | number |
+| `gender` | string |
 | `cigarettesPerDay` | string |
 | `firstCigaretteTime` | string |
 | `yearsSmoking` | number |
 | `spendPerDayRm` | number |
 | `whyQuit` | string |
 | `motivationLevel` | number |
-| `whenQuit` | string |
 | `situationMost` | string |
 | `completedAt` | timestamp |
 

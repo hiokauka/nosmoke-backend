@@ -15,6 +15,13 @@ export type Profile = {
   quitDate?: string;
   triggers: string[];
   motivation?: string;
+  /** From onboarding (for plan generation / AI) */
+  firstCigaretteTime?: string;
+  yearsSmoking?: number;
+  spendPerDayRm?: number;
+  whyQuit?: string;
+  motivationLevel?: number;
+  situationMost?: string;
 };
 
 export type Cadence = {

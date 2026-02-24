@@ -33,10 +33,12 @@ const SITUATION_MOST = [
   "social",
   "boredom",
 ] as const;
+const GENDER = ["male", "female", "other", "prefer_not"] as const;
 
 export interface OnboardingPayload {
   name: string;
   age: number;
+  gender: string;
   cigarettesPerDay: string;
   firstCigaretteTime: string;
   yearsSmoking: number;
@@ -65,6 +67,17 @@ function validateOnboardingBody(body: unknown): {
   const age = o.age;
   if (typeof age !== "number" || !Number.isFinite(age) || age < 1 || age > 120) {
     return { ok: false, message: "age is required and must be a number between 1 and 120" };
+  }
+
+  const gender = o.gender;
+  if (
+    typeof gender !== "string" ||
+    !GENDER.includes(gender as (typeof GENDER)[number])
+  ) {
+    return {
+      ok: false,
+      message: `gender is required and must be one of: ${GENDER.join(", ")}`,
+    };
   }
 
   const cigarettesPerDay = o.cigarettesPerDay;
@@ -158,6 +171,7 @@ function validateOnboardingBody(body: unknown): {
     data: {
       name: (name as string).trim(),
       age: age as number,
+      gender: (gender as string).trim(),
       cigarettesPerDay: cigarettesPerDay as string,
       firstCigaretteTime: firstCigaretteTime as string,
       yearsSmoking: yearsSmoking as number,
@@ -202,6 +216,7 @@ router.get(
         data: {
           name: onboarding.name,
           age: onboarding.age,
+          gender: onboarding.gender ?? null,
           cigarettesPerDay: onboarding.cigarettesPerDay,
           firstCigaretteTime: onboarding.firstCigaretteTime,
           yearsSmoking: onboarding.yearsSmoking,

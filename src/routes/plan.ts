@@ -1,7 +1,16 @@
-import { Router } from "express";
+import { Router, Request, Response } from "express";
 import { planService, PlanResponse, Profile } from "../services/plan-service";
+import { optionalAuth } from "../middleware/requireAuth";
 
 const router = Router();
+
+/** Resolve userId from Bearer token (req.user.uid) or x-user-id header */
+function getUserId(req: Request): string | null {
+  const fromAuth = (req as Request & { user?: { uid: string } }).user?.uid;
+  if (fromAuth) return fromAuth;
+  const fromHeader = String(req.headers["x-user-id"] || "").trim();
+  return fromHeader || null;
+}
 
 router.get("/get-plan", async (req, res) => {
   try {
@@ -40,52 +49,82 @@ router.get("/intake-questions", (_req, res) => {
   });
 });
 
-router.post("/generate", async (req, res) => {
-  try {
-    const userId = String(
-      req.headers["x-user-id"] || req.query.userId || req.body.userId || "",
-    ).trim();
-    if (!userId)
-      return res.status(400).json({ ok: false, error: "Missing user id" });
-    const {
-      name = "",
-      gender,
-      age,
-      cigarettesPerDay = 0,
-      quitDate,
-      triggers,
-      motivation = "",
-      extraQuestions = [],
-      answers = {},
-    } = req.body || {};
+/**
+ * POST /api/plan/generate
+ * Combined profile (onboarding) + intake (quitDate, extraQuestions).
+ * Auth: Bearer token or x-user-id header.
+ */
+router.post(
+  "/generate",
+  optionalAuth,
+  async (req: Request, res: Response) => {
+    try {
+      const userId = getUserId(req);
+      if (!userId)
+        return res.status(400).json({ ok: false, error: "Missing user id (send Bearer token or x-user-id header)" });
 
-    const profile: Partial<Profile> = {
-      name,
-      gender: gender || "",
-      age: age || "",
-      cigarettesPerDay,
-      quitDate,
-      triggers,
-      motivation,
-    };
+      const body = req.body || {};
+      const {
+        name = "",
+        gender,
+        age,
+        cigarettesPerDay = 0,
+        firstCigaretteTime,
+        yearsSmoking,
+        spendPerDayRm,
+        whyQuit,
+        motivationLevel,
+        situationMost,
+        quitDate,
+        triggers = [],
+        motivation = "",
+        locale,
+        timezone,
+        extraQuestions = [],
+      } = body;
 
-    const intakeQuestions = Array.isArray(extraQuestions)
-      ? extraQuestions
-      : undefined;
-    const response = await planService.generatePlan(
-      userId,
-      profile,
-      intakeQuestions,
-      answers,
-    );
-    return res.json(response as PlanResponse);
-  } catch (err) {
-    console.error("/generate error", err);
-    return res
-      .status(500)
-      .json({ ok: false, error: "Failed to generate plan" });
+      const profile: Partial<Profile> = {
+        name: typeof name === "string" ? name : String(name ?? ""),
+        gender: gender ?? "",
+        age: age !== undefined && age !== null ? String(age) : "",
+        cigarettesPerDay: typeof cigarettesPerDay === "number" && Number.isFinite(cigarettesPerDay)
+          ? cigarettesPerDay
+          : Number(cigarettesPerDay) || 0,
+        quitDate: quitDate ?? undefined,
+        triggers: Array.isArray(triggers) ? triggers : [],
+        motivation: motivation ?? "",
+        firstCigaretteTime: firstCigaretteTime ?? undefined,
+        yearsSmoking: yearsSmoking ?? undefined,
+        spendPerDayRm: spendPerDayRm ?? undefined,
+        whyQuit: whyQuit ?? undefined,
+        motivationLevel: motivationLevel ?? undefined,
+        situationMost: situationMost ?? undefined,
+      };
+
+      const answers: Record<string, string> = {};
+      if (Array.isArray(extraQuestions)) {
+        for (const q of extraQuestions) {
+          if (q && typeof q.key === "string" && q.value !== undefined) {
+            answers[q.key] = String(q.value);
+          }
+        }
+      }
+
+      const response = await planService.generatePlan(
+        userId,
+        profile,
+        undefined,
+        Object.keys(answers).length ? answers : undefined,
+      );
+      return res.json(response as PlanResponse);
+    } catch (err) {
+      console.error("/generate error", err);
+      return res
+        .status(500)
+        .json({ ok: false, error: "Failed to generate plan" });
+    }
   }
-});
+);
 
 const handleStatusUpdate = async (req: any, res: any) => {
   const { status } = req.body || {};
