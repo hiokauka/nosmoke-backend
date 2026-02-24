@@ -44,6 +44,7 @@ export type ActionStatus = "todo" | "done" | "snoozed";
 
 export type PlanResponse = {
   id: string;
+  userId: string;
   summary: string;
   plan: PlanBlock[];
   savings?: number;
@@ -65,29 +66,32 @@ export type PlanResponse = {
 
 export type PlanService = {
   getIntakeQuestions(): Promise<IntakeQuestion[]>;
-  getExistingPlan(): Promise<PlanResponse | null>;
+  getExistingPlan(userId: string): Promise<PlanResponse | null>;
   generatePlan(
+    userId: string,
     profile: Partial<Profile>,
     intakeQuestions?: IntakeQuestion[],
     answers?: Record<string, string>,
   ): Promise<PlanResponse>;
-  generateNextFromFeedback(params: {
-    profile: Partial<Profile>;
-    intakeQuestions?: IntakeQuestion[];
-    completion?: { done: number; total: number };
-    answers?: Record<string, string>;
-  }): Promise<PlanResponse>;
+  generateNextFromFeedback(
+    userId: string,
+    profile: Partial<Profile>,
+    intakeQuestions?: IntakeQuestion[],
+    answers?: Record<string, string>,
+  ): Promise<PlanResponse>;
   setStatus(params: {
+    userId: string;
     id: string;
     status: "inactive" | "active" | "expired";
   }): Promise<PlanResponse | null>;
   updateProgress(params: {
+    userId: string;
     id: string;
     actionId?: string;
     status?: ActionStatus;
     statuses?: Record<string, ActionStatus>;
   }): Promise<PlanResponse | null>;
-  deletePlan(id: string): Promise<boolean>;
+  deletePlan(userId: string, id: string): Promise<boolean>;
 };
 
 // Convenience factory for IDs when callers need a standalone UUID

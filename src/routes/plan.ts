@@ -3,9 +3,14 @@ import { planService, PlanResponse, Profile } from "../services/plan-service";
 
 const router = Router();
 
-router.get("/get-plan", async (_req, res) => {
+router.get("/get-plan", async (req, res) => {
   try {
-    const response = await planService.getExistingPlan();
+    const userId = String(
+      req.headers["x-user-id"] || req.query.userId || "",
+    ).trim();
+    if (!userId)
+      return res.status(400).json({ ok: false, error: "Missing user id" });
+    const response = await planService.getExistingPlan(userId);
     if (!response) {
       return res.status(404).json({ ok: false, error: "No saved plan" });
     }
@@ -37,6 +42,11 @@ router.get("/intake-questions", (_req, res) => {
 
 router.post("/generate", async (req, res) => {
   try {
+    const userId = String(
+      req.headers["x-user-id"] || req.query.userId || req.body.userId || "",
+    ).trim();
+    if (!userId)
+      return res.status(400).json({ ok: false, error: "Missing user id" });
     const {
       name = "",
       gender,
@@ -63,6 +73,7 @@ router.post("/generate", async (req, res) => {
       ? extraQuestions
       : undefined;
     const response = await planService.generatePlan(
+      userId,
       profile,
       intakeQuestions,
       answers,
@@ -83,7 +94,16 @@ const handleStatusUpdate = async (req: any, res: any) => {
   }
 
   try {
-    const updated = await planService.setStatus({ id: req.params.id, status });
+    const userId = String(
+      req.headers["x-user-id"] || req.query.userId || req.body.userId || "",
+    ).trim();
+    if (!userId)
+      return res.status(400).json({ ok: false, error: "Missing user id" });
+    const updated = await planService.setStatus({
+      userId,
+      id: req.params.id,
+      status,
+    });
     if (!updated) {
       return res.status(404).json({ ok: false, error: "Plan not found" });
     }
@@ -101,8 +121,14 @@ router.patch("/:id/status", handleStatusUpdate);
 
 router.patch("/:id/progress", async (req, res) => {
   try {
+    const userId = String(
+      req.headers["x-user-id"] || req.query.userId || req.body.userId || "",
+    ).trim();
+    if (!userId)
+      return res.status(400).json({ ok: false, error: "Missing user id" });
     const { actionId, status, statuses } = req.body || {};
     const updated = await planService.updateProgress({
+      userId,
       id: req.params.id,
       actionId,
       status,
@@ -122,7 +148,12 @@ router.patch("/:id/progress", async (req, res) => {
 
 router.delete("/:id", async (req, res) => {
   try {
-    const deleted = await planService.deletePlan(req.params.id);
+    const userId = String(
+      req.headers["x-user-id"] || req.query.userId || req.body.userId || "",
+    ).trim();
+    if (!userId)
+      return res.status(400).json({ ok: false, error: "Missing user id" });
+    const deleted = await planService.deletePlan(userId, req.params.id);
     if (!deleted) {
       return res.status(404).json({ ok: false, error: "Plan not found" });
     }
@@ -157,12 +188,17 @@ router.post("/:id/feedback", async (req, res) => {
       motivation: feedbackProfile?.motivation || motivation,
     };
 
-    const next = await planService.generateNextFromFeedback({
+    const userId = String(
+      req.headers["x-user-id"] || req.query.userId || req.body.userId || "",
+    ).trim();
+    if (!userId)
+      return res.status(400).json({ ok: false, error: "Missing user id" });
+    const next = await planService.generateNextFromFeedback(
+      userId,
       profile,
       intakeQuestions,
-      completion,
       answers,
-    });
+    );
 
     return res.json({ ok: true, next } as { ok: boolean; next: PlanResponse });
   } catch (err) {

@@ -568,6 +568,7 @@ export const normalizeProfileInput = (
 export const buildPlanResponse = (
   profile: Profile,
   intakeQuestions?: IntakeQuestion[],
+  userId?: string,
 ): PlanResponse => {
   const daysRemaining = computeDaysRemaining(profile.quitDate);
   const stage = stageFromDays(daysRemaining);
@@ -578,6 +579,7 @@ export const buildPlanResponse = (
 
   return {
     id: uuid(),
+    userId: userId || "",
     summary: planSummary(profile, stage, cadence),
     plan,
     savings: profile.cigarettesPerDay * 7 * 0.8,

@@ -24,7 +24,8 @@ import {
   Profile,
 } from "./plan-types";
 
-const plansCollection = collection(db, "plans");
+const getPlansCollection = (userId: string) =>
+  collection(db, `users/${userId}/plans`);
 let currentPlan: PlanResponse | null = null;
 let lastIntakeExtrasSignature = "";
 let recentIntakeExtraKeys: string[] = [];
@@ -118,8 +119,11 @@ const hydratePlan = (data: PlanResponse): PlanResponse => {
   };
 };
 
-const fetchLatestPlan = async (): Promise<PlanResponse | null> => {
-  const q = query(plansCollection, orderBy("createdAt", "desc"), limit(1));
+const fetchLatestPlan = async (
+  userId: string,
+): Promise<PlanResponse | null> => {
+  const userPlansCollection = getPlansCollection(userId);
+  const q = query(userPlansCollection, orderBy("createdAt", "desc"), limit(1));
   const snap = await getDocs(q);
   if (snap.empty) return null;
   const data = snap.docs[0].data() as PlanResponse;
@@ -144,7 +148,8 @@ function removeUndefinedFields<T>(obj: T): T {
 }
 
 const persistPlan = async (plan: PlanResponse): Promise<PlanResponse> => {
-  const docRef = doc(plansCollection, plan.id);
+  const userPlansCollection = getPlansCollection(plan.userId);
+  const docRef = doc(userPlansCollection, plan.id);
   const timestamp = nowIso();
   const payload: PlanResponse = {
     ...plan,
@@ -1001,6 +1006,7 @@ answers=${JSON.stringify(answers || {})}
 };
 
 const generatePlanInternal = async (
+  userId: string,
   profile: Profile,
   stageInfo: StageInfo,
   batchWindow: BatchWindow,
@@ -1056,7 +1062,8 @@ const generatePlanInternal = async (
   );
   const actionStatus = buildInitialActionStatus(strictTimeframedPlan);
   return {
-    id: doc(plansCollection).id,
+    id: doc(getPlansCollection(userId)).id,
+    userId,
     summary: aiPlan.summary,
     plan: strictTimeframedPlan,
     feedbackQuestions,
@@ -1082,13 +1089,18 @@ export const planService: PlanService = {
     return [...base, ...extras];
   },
 
-  getExistingPlan: async () => {
-    if (currentPlan) return currentPlan;
-    const latest = await fetchLatestPlan();
+  getExistingPlan: async (userId: string) => {
+    if (currentPlan && currentPlan.userId === userId) return currentPlan;
+    const latest = await fetchLatestPlan(userId);
     return latest;
   },
 
-  generatePlan: async (profile, intakeQuestions, answers) => {
+  generatePlan: async (
+    userId: string,
+    profile: Partial<Profile>,
+    intakeQuestions?: IntakeQuestion[],
+    answers?: Record<string, string>,
+  ) => {
     const normalized = normalizeProfileInput(profile, currentPlan?.profile);
     const journeyStartAt = nowIso();
     const stageInfo = computeStageInfo({
@@ -1103,6 +1115,7 @@ export const planService: PlanService = {
       ? intakeQuestions
       : await planService.getIntakeQuestions();
     const plan = await generatePlanInternal(
+      userId,
       normalized,
       stageInfo,
       batchWindow,
@@ -1113,7 +1126,12 @@ export const planService: PlanService = {
     return persistPlanBestEffort(plan);
   },
 
-  generateNextFromFeedback: async ({ profile, intakeQuestions, answers }) => {
+  generateNextFromFeedback: async (
+    userId: string,
+    profile: Partial<Profile>,
+    intakeQuestions?: IntakeQuestion[],
+    answers?: Record<string, string>,
+  ) => {
     const normalized = normalizeProfileInput(profile, currentPlan?.profile);
     const journeyStartAt = currentPlan?.createdAt || nowIso();
     const stageInfo = computeStageInfo({
@@ -1129,6 +1147,7 @@ export const planService: PlanService = {
       ? intakeQuestions
       : await planService.getIntakeQuestions();
     const plan = await generatePlanInternal(
+      userId,
       normalized,
       stageInfo,
       batchWindow,
@@ -1139,8 +1158,17 @@ export const planService: PlanService = {
     return persistPlanBestEffort(plan);
   },
 
-  setStatus: async ({ id, status }) => {
-    const docRef = doc(plansCollection, id);
+  setStatus: async ({
+    userId,
+    id,
+    status,
+  }: {
+    userId: string;
+    id: string;
+    status: "inactive" | "active" | "expired";
+  }) => {
+    const userPlansCollection = getPlansCollection(userId);
+    const docRef = doc(userPlansCollection, id);
     const snap = await getDoc(docRef);
     if (!snap.exists()) return null;
     const data = snap.data() as PlanResponse;
@@ -1153,8 +1181,21 @@ export const planService: PlanService = {
     return updated;
   },
 
-  updateProgress: async ({ id, actionId, status, statuses }) => {
-    const docRef = doc(plansCollection, id);
+  updateProgress: async ({
+    userId,
+    id,
+    actionId,
+    status,
+    statuses,
+  }: {
+    userId: string;
+    id: string;
+    actionId?: string;
+    status?: ActionStatus;
+    statuses?: Record<string, ActionStatus>;
+  }) => {
+    const userPlansCollection = getPlansCollection(userId);
+    const docRef = doc(userPlansCollection, id);
     const snap = await getDoc(docRef);
     if (!snap.exists()) return null;
 
@@ -1190,8 +1231,9 @@ export const planService: PlanService = {
     return updated;
   },
 
-  deletePlan: async (id) => {
-    const docRef = doc(plansCollection, id);
+  deletePlan: async (userId: string, id: string) => {
+    const userPlansCollection = getPlansCollection(userId);
+    const docRef = doc(userPlansCollection, id);
     const snap = await getDoc(docRef);
     if (!snap.exists()) return false;
     await deleteDoc(docRef);
