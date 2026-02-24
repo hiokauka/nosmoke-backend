@@ -176,6 +176,7 @@ router.post("/:id/feedback", async (req, res) => {
       completion,
       answers,
       intakeQuestions,
+      isFinalBatch,
     } = req.body || {};
 
     const profile: Partial<Profile> = {
@@ -193,6 +194,17 @@ router.post("/:id/feedback", async (req, res) => {
     ).trim();
     if (!userId)
       return res.status(400).json({ ok: false, error: "Missing user id" });
+
+    // If this is the final batch, mark as closed (not deleted)
+    if (isFinalBatch) {
+      await planService.setStatus({
+        userId,
+        id: req.params.id,
+        status: "closed",
+      });
+      return res.json({ ok: true });
+    }
+
     const next = await planService.generateNextFromFeedback(
       userId,
       profile,

@@ -1101,6 +1101,11 @@ export const planService: PlanService = {
     intakeQuestions?: IntakeQuestion[],
     answers?: Record<string, string>,
   ) => {
+    // Mark previous plan as closed if exists
+    const prev = await fetchLatestPlan(userId);
+    if (prev && prev.status !== "closed") {
+      await planService.setStatus({ userId, id: prev.id, status: "closed" });
+    }
     const normalized = normalizeProfileInput(profile, currentPlan?.profile);
     const journeyStartAt = nowIso();
     const stageInfo = computeStageInfo({
@@ -1132,6 +1137,11 @@ export const planService: PlanService = {
     intakeQuestions?: IntakeQuestion[],
     answers?: Record<string, string>,
   ) => {
+    // Mark previous plan as closed if exists and not final batch
+    const prev = await fetchLatestPlan(userId);
+    if (prev && prev.status !== "closed" && !prev.isFinalBatch) {
+      await planService.setStatus({ userId, id: prev.id, status: "closed" });
+    }
     const normalized = normalizeProfileInput(profile, currentPlan?.profile);
     const journeyStartAt = currentPlan?.createdAt || nowIso();
     const stageInfo = computeStageInfo({
@@ -1232,11 +1242,17 @@ export const planService: PlanService = {
   },
 
   deletePlan: async (userId: string, id: string) => {
+    // Instead of deleting, mark as closed
     const userPlansCollection = getPlansCollection(userId);
     const docRef = doc(userPlansCollection, id);
     const snap = await getDoc(docRef);
     if (!snap.exists()) return false;
-    await deleteDoc(docRef);
+    const data = snap.data() as PlanResponse;
+    if (data.status === "closed") return true;
+    await updateDoc(docRef, {
+      status: "closed",
+      updatedAt: nowIso(),
+    });
     if (currentPlan?.id === id) currentPlan = null;
     return true;
   },
