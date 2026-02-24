@@ -3,6 +3,7 @@ import cors from "cors";
 import { db, auth } from "./firebase";
 import authRoutes from "./routes/auth";
 import { planRoutes } from "./routes/plan";
+import { onboardingRoutes } from "./routes/onboarding";
 
 const app = express();
 
@@ -19,5 +20,7 @@ app.get("/health", (req, res) => {
 app.use("/api/auth", authRoutes);
 // Plan routes (mocked)
 app.use("/api/plan", planRoutes);
+// User onboarding (protected by Bearer token)
+app.use("/api/users", onboardingRoutes);
 
 export default app;
