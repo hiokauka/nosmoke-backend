@@ -51,7 +51,7 @@ export type PlanResponse = {
   batchDurationDays?: number;
   isFinalBatch?: boolean;
   batchDeadline?: string;
-  status?: "inactive" | "active" | "expired";
+  status?: "inactive" | "active" | "expired" | "closed";
   cadence?: Cadence;
   stage?: "early" | "mid" | "late";
   feedbackQuestions?: FeedbackQuestion[];
@@ -82,7 +82,7 @@ export type PlanService = {
   setStatus(params: {
     userId: string;
     id: string;
-    status: "inactive" | "active" | "expired";
+    status: "inactive" | "active" | "expired" | "closed";
   }): Promise<PlanResponse | null>;
   updateProgress(params: {
     userId: string;
