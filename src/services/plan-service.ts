@@ -127,6 +127,22 @@ const fetchLatestPlan = async (): Promise<PlanResponse | null> => {
   return currentPlan;
 };
 
+// Recursively remove all undefined fields from an object (including nested)
+function removeUndefinedFields<T>(obj: T): T {
+  if (Array.isArray(obj)) {
+    return obj.map(removeUndefinedFields) as any;
+  } else if (obj && typeof obj === "object") {
+    const result: any = {};
+    for (const [key, value] of Object.entries(obj)) {
+      if (value !== undefined) {
+        result[key] = removeUndefinedFields(value);
+      }
+    }
+    return result;
+  }
+  return obj;
+}
+
 const persistPlan = async (plan: PlanResponse): Promise<PlanResponse> => {
   const docRef = doc(plansCollection, plan.id);
   const timestamp = nowIso();
@@ -135,19 +151,22 @@ const persistPlan = async (plan: PlanResponse): Promise<PlanResponse> => {
     createdAt: plan.createdAt || timestamp,
     updatedAt: timestamp,
   };
-  await setDoc(docRef, payload);
-  currentPlan = payload;
-  return payload;
+  const sanitizedPayload = removeUndefinedFields(payload);
+  await setDoc(docRef, sanitizedPayload);
+  currentPlan = sanitizedPayload;
+  return sanitizedPayload;
 };
 
 const persistPlanBestEffort = async (
   plan: PlanResponse,
 ): Promise<PlanResponse> => {
-  currentPlan = plan;
+  // Always sanitize before persisting or returning
+  const sanitizedPlan = removeUndefinedFields(plan);
+  currentPlan = sanitizedPlan;
 
   try {
     const persisted = await Promise.race<PlanResponse>([
-      persistPlan(plan),
+      persistPlan(sanitizedPlan),
       new Promise<PlanResponse>((_, reject) => {
         setTimeout(() => reject(new Error("Firestore persist timeout")), 4000);
       }),
@@ -156,11 +175,11 @@ const persistPlanBestEffort = async (
     return persisted;
   } catch (err) {
     logAi("persist:failed", {
-      id: plan.id,
+      id: sanitizedPlan.id,
       message: err instanceof Error ? err.message : String(err),
     });
     return {
-      ...plan,
+      ...sanitizedPlan,
       updatedAt: nowIso(),
     };
   }
