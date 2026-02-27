@@ -6,6 +6,7 @@ import authRoutes from "./routes/auth";
 import { planRoutes } from "./routes/plan";
 import { onboardingRoutes } from "./routes/onboarding";
 import { profileRoutes } from "./routes/profile";
+import { reportRoutes } from "./routes/reports";
 
 const app = express();
 
@@ -28,5 +29,6 @@ app.use("/api/plan", planRoutes);
 // User onboarding and profile (protected by Bearer token)
 app.use("/api/users", onboardingRoutes);
 app.use("/api/users", profileRoutes);
+app.use("/api/reports", reportRoutes);
 
 export default app;
