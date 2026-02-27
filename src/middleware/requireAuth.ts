@@ -43,7 +43,8 @@ export function requireAuth(
       };
       next();
     })
-    .catch(() => {
+    .catch((err) => {
+      console.error("Token verification failed:", err.code, err.message);
       res.status(401).json({ error: "Invalid or expired token" });
     });
 }
