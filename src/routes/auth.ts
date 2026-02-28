@@ -6,8 +6,11 @@ import {
   signInWithCredential,
   GoogleAuthProvider,
 } from "firebase/auth";
+import { adminDb } from "../firebase-admin";
+import { FieldValue } from "firebase-admin/firestore";
 
 const router = Router();
+const USERS_COLLECTION = "users";
 
 // Sign up with email and password
 router.post("/signup", async (req: Request, res: Response) => {
@@ -36,6 +39,20 @@ router.post("/signup", async (req: Request, res: Response) => {
 
     const user = userCredential.user;
     const token = await user.getIdToken();
+
+    // Create user document in Firestore
+    try {
+      await adminDb.collection(USERS_COLLECTION).doc(user.uid).set({
+        email: user.email,
+        displayName: user.displayName || null,
+        photoURL: user.photoURL || null,
+        createdAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      }, { merge: true });
+    } catch (firestoreError) {
+      console.error("Failed to create user document in Firestore:", firestoreError);
+      // Continue anyway - the user auth was created successfully
+    }
 
     res.status(201).json({
       success: true,
@@ -159,6 +176,34 @@ router.post("/google", async (req: Request, res: Response) => {
     const userCredential = await signInWithCredential(auth, credential);
     const user = userCredential.user;
     const token = await user.getIdToken();
+
+    // Create or update user document in Firestore
+    try {
+      const userDocRef = adminDb.collection(USERS_COLLECTION).doc(user.uid);
+      const userDoc = await userDocRef.get();
+      
+      if (!userDoc.exists) {
+        // New user - create document with createdAt
+        await userDocRef.set({
+          email: user.email,
+          displayName: user.displayName || null,
+          photoURL: user.photoURL || null,
+          createdAt: FieldValue.serverTimestamp(),
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+      } else {
+        // Existing user - just update profile info
+        await userDocRef.update({
+          email: user.email,
+          displayName: user.displayName || null,
+          photoURL: user.photoURL || null,
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+      }
+    } catch (firestoreError) {
+      console.error("Failed to create/update user document in Firestore:", firestoreError);
+      // Continue anyway - the user auth was successful
+    }
 
     res.status(200).json({
       success: true,
